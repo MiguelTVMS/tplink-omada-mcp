@@ -18,6 +18,9 @@ export interface StreamTransportState {
 
 type StreamSessionMap = Map<string, StreamTransportState>;
 
+/** Default idle time after which a Streamable HTTP session is closed and forgotten. */
+export const DEFAULT_SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
 interface StreamLifecycleHooks {
     onSessionInitialized?: (sessionId: string) => void;
     onSessionClosed?: (sessionId: string) => void;
@@ -191,6 +194,43 @@ export async function handleStreamRequest(
         });
         throw error;
     }
+}
+
+/**
+ * Closes and forgets every session idle for at least `idleTimeoutMs`.
+ * Clients are not required to send DELETE, so without this each session (a full
+ * McpServer with every tool registered, plus an OmadaClient) lives until the
+ * process exits. A client that reuses an evicted session id gets a 404 and
+ * re-initializes, as the MCP Streamable HTTP spec describes.
+ */
+export async function evictIdleStreamSessions(sessions: StreamSessionMap, idleTimeoutMs: number, now: number = Date.now()): Promise<number> {
+    let evicted = 0;
+    for (const [sessionId, state] of sessions.entries()) {
+        const idleMs = now - state.lastAccessed;
+        if (idleMs < idleTimeoutMs) {
+            continue;
+        }
+        sessions.delete(sessionId);
+        await closeTransport(state, sessionId);
+        evicted++;
+        logger.info('Evicted idle Streamable HTTP session', { sessionId, idleMs });
+    }
+    return evicted;
+}
+
+/**
+ * Periodically evicts idle sessions. The timer is unref'd so it never keeps the
+ * process alive; stop it with clearInterval on shutdown.
+ */
+export function startStreamSessionSweeper(sessions: StreamSessionMap, idleTimeoutMs: number): NodeJS.Timeout {
+    const intervalMs = Math.max(1_000, Math.min(Math.floor(idleTimeoutMs / 2), 60_000));
+    const timer = setInterval(() => {
+        evictIdleStreamSessions(sessions, idleTimeoutMs).catch((error: unknown) => {
+            logger.error('Failed to evict idle Streamable HTTP sessions', { error });
+        });
+    }, intervalMs);
+    timer.unref();
+    return timer;
 }
 
 export async function closeAllStreamSessions(sessions: StreamSessionMap): Promise<void> {

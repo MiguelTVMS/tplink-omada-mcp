@@ -253,6 +253,7 @@ const envSchema = z
         httpHealthcheckPath: z.string().optional(),
         httpAllowCors: createBooleanStringSchema(true),
         httpAllowedOrigins: listStringSchema,
+        httpSessionIdleTimeoutMs: numericStringSchema,
         httpNgrokEnabled: createBooleanStringSchema(false),
         httpNgrokAuthToken: z.string().optional(),
     })
@@ -340,6 +341,7 @@ export interface EnvironmentConfig {
     httpHealthcheckPath?: string;
     httpAllowCors: boolean;
     httpAllowedOrigins?: string[];
+    httpSessionIdleTimeoutMs?: number;
     httpNgrokEnabled: boolean;
     httpNgrokAuthToken?: string;
 }
@@ -371,6 +373,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
         httpHealthcheckPath: env.MCP_HTTP_HEALTHCHECK_PATH,
         httpAllowCors: env.MCP_HTTP_ALLOW_CORS,
         httpAllowedOrigins: env.MCP_HTTP_ALLOWED_ORIGINS,
+        httpSessionIdleTimeoutMs: env.MCP_HTTP_SESSION_IDLE_TIMEOUT_MS,
         httpNgrokEnabled: env.MCP_HTTP_NGROK_ENABLED,
         httpNgrokAuthToken: env.MCP_HTTP_NGROK_AUTH_TOKEN,
     });
@@ -428,6 +431,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
         httpHealthcheckPath: parsed.data.httpHealthcheckPath,
         httpAllowCors: parsed.data.httpAllowCors,
         httpAllowedOrigins,
+        httpSessionIdleTimeoutMs: parsed.data.httpSessionIdleTimeoutMs,
         httpNgrokEnabled: parsed.data.httpNgrokEnabled,
         httpNgrokAuthToken: parsed.data.httpNgrokAuthToken,
     };

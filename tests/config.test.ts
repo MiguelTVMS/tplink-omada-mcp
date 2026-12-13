@@ -179,6 +179,19 @@ describe('config', () => {
             expect(config.httpPort).toBe(8080);
         });
 
+        it('should parse MCP_HTTP_SESSION_IDLE_TIMEOUT_MS as number', () => {
+            mockEnv.MCP_HTTP_SESSION_IDLE_TIMEOUT_MS = '600000';
+            const config = loadConfigFromEnv(mockEnv);
+
+            expect(config.httpSessionIdleTimeoutMs).toBe(600000);
+        });
+
+        it('should leave httpSessionIdleTimeoutMs unset when not provided', () => {
+            const config = loadConfigFromEnv(mockEnv);
+
+            expect(config.httpSessionIdleTimeoutMs).toBeUndefined();
+        });
+
         it('should always return stream as httpTransport regardless of env', () => {
             const config = loadConfigFromEnv(mockEnv);
             expect(config.httpTransport).toBe('stream');
