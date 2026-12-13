@@ -5,7 +5,7 @@ import type { EnvironmentConfig } from '../config.js';
 import { normalizePath, resolvePort } from '../utils/config-validations.js';
 import { logger } from '../utils/logger.js';
 import type { StreamTransportState } from './stream.js';
-import { closeAllStreamSessions, handleStreamRequest } from './stream.js';
+import { closeAllStreamSessions, DEFAULT_SESSION_IDLE_TIMEOUT_MS, handleStreamRequest, startStreamSessionSweeper } from './stream.js';
 
 const DEFAULT_PORT = 3000;
 const HEALTH_PATH = '/healthz';
@@ -146,6 +146,9 @@ export async function startHttpServer(config: EnvironmentConfig): Promise<void> 
     const endpointPath = normalizePath(config.httpPath ?? '/mcp');
 
     const streamSessions = new Map<string, StreamTransportState>();
+    const sessionIdleTimeoutMs = config.httpSessionIdleTimeoutMs ?? DEFAULT_SESSION_IDLE_TIMEOUT_MS;
+    const sessionSweeper = startStreamSessionSweeper(streamSessions, sessionIdleTimeoutMs);
+    logger.info('Streamable HTTP idle-session eviction enabled', { idleTimeoutMs: sessionIdleTimeoutMs });
 
     const httpServer = http.createServer((req, res) => {
         void (async () => {
@@ -296,6 +299,7 @@ export async function startHttpServer(config: EnvironmentConfig): Promise<void> 
             httpServer.close(() => resolve());
         });
     const closeSessions: ShutdownHandler = async () => {
+        clearInterval(sessionSweeper);
         await closeAllStreamSessions(streamSessions);
     };
 

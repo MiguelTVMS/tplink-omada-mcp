@@ -117,6 +117,7 @@ These variables are only used when `MCP_SERVER_USE_HTTP=true`:
 | `MCP_HTTP_HEALTHCHECK_PATH` | No       | `/healthz`                      | Path for the healthcheck endpoint |
 | `MCP_HTTP_ALLOW_CORS` | No       | `true`                          | Enable CORS for the HTTP server |
 | `MCP_HTTP_ALLOWED_ORIGINS` | No       | `127.0.0.1, localhost`          | Comma-separated list of allowed origins. Use `*` to allow all (dev only) |
+| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS` | No | `1800000` (30 min) | Close Streamable HTTP sessions idle this long. Clients rarely send `DELETE`, so without eviction every session stays in memory. A client that reuses an evicted session gets `404` and re-initializes |
 | `MCP_HTTP_NGROK_ENABLED` | No       | `false`                         | Use ngrok to expose the HTTP server publicly |
 | `MCP_HTTP_NGROK_AUTH_TOKEN` | No       | -                               | Ngrok auth token (required if `MCP_HTTP_NGROK_ENABLED=true`) |
 Create a `.env` file or export the variables before launching the container.

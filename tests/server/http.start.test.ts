@@ -50,6 +50,7 @@ const streamModule = vi.hoisted(() => {
     return {
         handleStreamRequest: vi.fn(async () => undefined),
         closeAllStreamSessions: vi.fn(async () => undefined),
+        startStreamSessionSweeper: vi.fn(() => setInterval(() => undefined, 60_000).unref()),
     };
 });
 
@@ -58,6 +59,8 @@ vi.mock('@ngrok/ngrok', () => ({ default: ngrokModule, ...ngrokModule }));
 vi.mock('../../src/server/stream.js', () => ({
     handleStreamRequest: streamModule.handleStreamRequest,
     closeAllStreamSessions: streamModule.closeAllStreamSessions,
+    startStreamSessionSweeper: streamModule.startStreamSessionSweeper,
+    DEFAULT_SESSION_IDLE_TIMEOUT_MS: 1_800_000,
 }));
 vi.mock('../../src/utils/logger.js', () => ({ logger: loggerModule }));
 
@@ -247,5 +250,21 @@ describe('startHttpServer', () => {
 
         expect(httpModule.server.close).toHaveBeenCalled();
         expect(streamModule.closeAllStreamSessions).toHaveBeenCalled();
+    });
+
+    it('starts the idle-session sweeper with the default timeout', async () => {
+        const { startHttpServer } = await import('../../src/server/http.js');
+
+        await startHttpServer(baseConfig);
+
+        expect(streamModule.startStreamSessionSweeper).toHaveBeenCalledWith(expect.any(Map), 1_800_000);
+    });
+
+    it('starts the idle-session sweeper with a configured timeout', async () => {
+        const { startHttpServer } = await import('../../src/server/http.js');
+
+        await startHttpServer({ ...baseConfig, httpSessionIdleTimeoutMs: 600_000 });
+
+        expect(streamModule.startStreamSessionSweeper).toHaveBeenCalledWith(expect.any(Map), 600_000);
     });
 });

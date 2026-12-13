@@ -5,7 +5,13 @@ import type { EnvironmentConfig, ToolCategory, ToolPermission } from '../../src/
 import type { OmadaClient } from '../../src/omadaClient/index.js';
 import { createServer } from '../../src/server/common.js';
 import type { StreamTransportState } from '../../src/server/stream.js';
-import { closeAllStreamSessions, createStreamTransport, handleStreamRequest } from '../../src/server/stream.js';
+import {
+    closeAllStreamSessions,
+    createStreamTransport,
+    evictIdleStreamSessions,
+    handleStreamRequest,
+    startStreamSessionSweeper,
+} from '../../src/server/stream.js';
 import { registerAllTools } from '../../src/tools/index.js';
 import { logger } from '../../src/utils/logger.js';
 
@@ -389,6 +395,74 @@ describe('Stream Server', () => {
             expect(firstState.transport.close).toHaveBeenCalled();
             expect(secondState.transport.close).toHaveBeenCalled();
             expect(streamSessions.size).toBe(0);
+        });
+    });
+
+    describe('idle session eviction', () => {
+        it('evicts only sessions idle for at least the timeout', async () => {
+            const now = 10_000_000;
+            const idle = createStreamTransport(mockClient, mockConfig);
+            const fresh = createStreamTransport(mockClient, mockConfig);
+            idle.lastAccessed = now - 60_000;
+            fresh.lastAccessed = now - 59_999;
+            streamSessions.set('idle', idle);
+            streamSessions.set('fresh', fresh);
+
+            const evicted = await evictIdleStreamSessions(streamSessions, 60_000, now);
+
+            expect(evicted).toBe(1);
+            expect([...streamSessions.keys()]).toEqual(['fresh']);
+            expect(idle.closed).toBe(true);
+            expect(idle.server.close).toHaveBeenCalled();
+            expect(idle.transport.close).toHaveBeenCalled();
+            expect(fresh.closed).toBe(false);
+            expect(fresh.server.close).not.toHaveBeenCalled();
+            expect(logger.info).toHaveBeenCalledWith('Evicted idle Streamable HTTP session', { sessionId: 'idle', idleMs: 60_000 });
+        });
+
+        it('returns 404 for a request that reuses an evicted session id', async () => {
+            const state = createStreamTransport(mockClient, mockConfig);
+            state.lastAccessed = 0;
+            streamSessions.set('gone', state);
+            await evictIdleStreamSessions(streamSessions, 1, 1_000);
+
+            mockReq.headers['mcp-session-id'] = 'gone';
+            await handleStreamRequest(mockConfig, mockReq, mockRes, undefined, streamSessions);
+
+            expect(mockRes.writeHead).toHaveBeenCalledWith(404, expect.any(Object));
+        });
+
+        it('a request refreshes lastAccessed so an active session is kept', async () => {
+            const state = createStreamTransport(mockClient, mockConfig);
+            state.lastAccessed = 0;
+            streamSessions.set('active', state);
+
+            mockReq.headers['mcp-session-id'] = 'active';
+            await handleStreamRequest(mockConfig, mockReq, mockRes, undefined, streamSessions);
+            await evictIdleStreamSessions(streamSessions, 60_000);
+
+            expect(streamSessions.has('active')).toBe(true);
+        });
+
+        it('sweeper runs on an unref timer and evicts idle sessions', async () => {
+            vi.useFakeTimers();
+            try {
+                const state = createStreamTransport(mockClient, mockConfig);
+                state.lastAccessed = Date.now();
+                streamSessions.set('s', state);
+
+                const timer = startStreamSessionSweeper(streamSessions, 4_000);
+                expect(timer.hasRef()).toBe(false);
+
+                await vi.advanceTimersByTimeAsync(2_000);
+                expect(streamSessions.has('s')).toBe(true);
+                await vi.advanceTimersByTimeAsync(2_000);
+                expect(streamSessions.has('s')).toBe(false);
+
+                clearInterval(timer);
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 });
