@@ -1,398 +1,119 @@
-import axios from 'axios';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('axios');
+import type { OmadaConnectionConfig } from '../../src/config.js';
+import { AuthManager } from '../../src/omadaClient/auth.js';
+import { RequestHandler } from '../../src/omadaClient/request.js';
+import { createMockHttp, jsonResponse, omadaOk } from '../helpers/mock-http.js';
+
+const config: OmadaConnectionConfig = {
+    baseUrl: 'https://controller.example',
+    omadacId: 'omada-1',
+    authMode: 'api-key',
+    apiKey: 'AK-abc',
+    strictSsl: true,
+    requestTimeout: 1000,
+};
 
 describe('RequestHandler', () => {
-    let mockAxiosInstance: {
-        request: ReturnType<typeof vi.fn>;
-    };
-    let mockAuthManager: {
-        getAccessToken: ReturnType<typeof vi.fn>;
-        refreshAccessToken: ReturnType<typeof vi.fn>;
-        clearToken?: ReturnType<typeof vi.fn>;
-    };
-
-    beforeEach(() => {
-        mockAxiosInstance = {
-            request: vi.fn(),
-        };
-
-        mockAuthManager = {
-            getAccessToken: vi.fn().mockResolvedValue('test-access-token'),
-            refreshAccessToken: vi.fn().mockResolvedValue(undefined),
-            clearToken: vi.fn(),
-        };
-
-        vi.mocked(axios.create).mockReturnValue(mockAxiosInstance as never);
-    });
-
-    afterEach(() => {
-        vi.clearAllMocks();
-    });
-
-    describe('get', () => {
-        it('should make a GET request with access token', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockResolvedValue({
-                data: { errorCode: 0, msg: 'Success', result: { data: 'test-result' } },
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.get<{ errorCode: number; msg: string; result: { data: string } }>('/api/test');
-
-            expect(mockAuthManager.getAccessToken).toHaveBeenCalled();
-            expect(mockAxiosInstance.request).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    method: 'GET',
-                    url: '/api/test',
-                    headers: expect.objectContaining({
-                        Authorization: 'AccessToken=test-access-token',
-                    }),
-                })
-            );
-            // get returns the full OmadaApiResponse
-            expect(result).toEqual({ errorCode: 0, msg: 'Success', result: { data: 'test-result' } });
-        });
-
-        it('should pass query parameters', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockResolvedValue({
-                data: { errorCode: 0, msg: 'Success', result: { items: [] } },
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            await handler.get('/api/items', { page: 1, pageSize: 50 });
-
-            expect(mockAxiosInstance.request).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    params: { page: 1, pageSize: 50 },
-                })
-            );
-        });
-    });
-
-    describe('request', () => {
-        it('should handle successful response', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockResolvedValue({
-                data: { errorCode: 0, msg: 'Success', result: { value: 42 } },
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.request<{ errorCode: number; msg: string; result: { value: number } }>({
-                method: 'POST',
-                url: '/api/action',
-            });
-
-            // request returns the full axios response data (OmadaApiResponse)
-            expect(result).toEqual({ errorCode: 0, msg: 'Success', result: { value: 42 } });
-        });
-
-        it('should retry on 401 error and refresh token', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            // Mock axios.isAxiosError to return true for our error object
-            vi.mocked(axios.isAxiosError).mockReturnValue(true);
-
-            const error401 = {
-                response: { status: 401, data: { msg: 'Invalid token' } },
-                isAxiosError: true,
-            };
-
-            // First request fails with 401
-            mockAxiosInstance.request
-                .mockRejectedValueOnce(error401)
-                // Second request succeeds after token refresh
-                .mockResolvedValueOnce({
-                    data: { errorCode: 0, msg: 'Success', result: { refreshed: true } },
-                });
-
-            mockAuthManager.clearToken = vi.fn();
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.request<{ errorCode: number; msg: string; result: { refreshed: boolean } }>({
-                method: 'GET',
-                url: '/api/secure',
-            });
-
-            expect(mockAuthManager.clearToken).toHaveBeenCalledTimes(1);
-            expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
-            expect(result).toEqual({ errorCode: 0, msg: 'Success', result: { refreshed: true } });
-        });
-
-        it('should retry on 401 if retry=false', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockRejectedValue({
-                response: { status: 401, data: { msg: 'Invalid token' } },
-                isAxiosError: true,
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-
-            await expect(handler.request<unknown>({ method: 'GET', url: '/api/secure' }, false)).rejects.toThrow();
-
-            expect(mockAuthManager.refreshAccessToken).not.toHaveBeenCalled();
-            expect(mockAxiosInstance.request).toHaveBeenCalledTimes(1);
-        });
-
-        it('should retry on token expiration error message', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            // Mock axios.isAxiosError to return true for our error object
-            vi.mocked(axios.isAxiosError).mockReturnValue(true);
-
-            const tokenExpiredError = {
-                response: {
-                    status: 200, // Sometimes errors come with 200 status
-                    data: {
-                        errorCode: -1,
-                        msg: 'The access token has expired. Please re-initiate the refreshToken process to obtain the access token.',
-                    },
-                },
-                isAxiosError: true,
-            };
-
-            // First request fails with token expired message
-            mockAxiosInstance.request
-                .mockResolvedValueOnce({
-                    data: tokenExpiredError.response.data,
-                })
-                // Second request succeeds after token refresh
-                .mockResolvedValueOnce({
-                    data: { errorCode: 0, msg: 'Success', result: { refreshed: true } },
-                });
-
-            mockAuthManager.clearToken = vi.fn();
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.request<{ errorCode: number; msg: string; result?: { refreshed: boolean } }>({
-                method: 'GET',
-                url: '/api/secure',
-            });
-
-            expect(mockAuthManager.clearToken).toHaveBeenCalledTimes(1);
-            expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
-            expect(result).toEqual({ errorCode: 0, msg: 'Success', result: { refreshed: true } });
-        });
-
-        it('should retry on various token expiration messages', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            const expirationMessages = [
-                'Token expired',
-                'token has expired',
-                'ACCESS TOKEN HAS EXPIRED',
-                'Please re-initiate the refreshToken process',
-            ];
-
-            for (const msg of expirationMessages) {
-                mockAxiosInstance.request
-                    .mockResolvedValueOnce({
-                        data: { errorCode: -1, msg },
-                    })
-                    .mockResolvedValueOnce({
-                        data: { errorCode: 0, msg: 'Success', result: {} },
-                    });
-
-                mockAuthManager.clearToken = vi.fn();
-
-                const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-                await handler.request({ method: 'GET', url: '/api/test' });
-
-                expect(mockAuthManager.clearToken).toHaveBeenCalledTimes(1);
+    it('sends api-version and paginates', async () => {
+        const { client, requests } = createMockHttp((url) => {
+            if (url.includes('page=1')) {
+                return jsonResponse(omadaOk({ totalRows: 2, data: [{ id: 1 }] }));
             }
+            return jsonResponse(omadaOk({ totalRows: 2, data: [{ id: 2 }] }));
         });
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        const rows = await request.fetchPaginated<{ id: number }>(request.buildOrgPath('/sites/s1/devices'), { apiVersion: 'v2' }, 1);
+        expect(rows).toEqual([{ id: 1 }, { id: 2 }]);
+        expect(requests[0]?.init.headers).toMatchObject({ 'api-version': 'v2', Authorization: 'Bearer AK-abc' });
+        expect(request.buildMspPath('/sites', 'msp-1')).toBe('/openapi/v1/msp/msp-1/sites');
+    });
 
-        it('should retry on auth error codes', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            const authErrorCodes = [-44106, -44111, -44112, -44113, -44114, -44116];
-
-            for (const errorCode of authErrorCodes) {
-                mockAxiosInstance.request
-                    .mockResolvedValueOnce({
-                        data: { errorCode, msg: 'Auth error' },
-                    })
-                    .mockResolvedValueOnce({
-                        data: { errorCode: 0, msg: 'Success', result: {} },
-                    });
-
-                mockAuthManager.clearToken = vi.fn();
-
-                const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-                await handler.request({ method: 'GET', url: '/api/test' });
-
-                expect(mockAuthManager.clearToken).toHaveBeenCalledTimes(1);
+    it('retries rate-limit error -7132 with backoff', async () => {
+        vi.useFakeTimers();
+        let calls = 0;
+        const { client } = createMockHttp(() => {
+            calls += 1;
+            if (calls === 1) {
+                return jsonResponse({ errorCode: -7132, msg: 'too many requests' });
             }
+            return jsonResponse(omadaOk({ ok: true }));
         });
-
-        it('should return response with errorCode without throwing', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockResolvedValue({
-                data: { errorCode: 1234, msg: 'Something went wrong' },
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.request<{ errorCode: number; msg: string }>({ method: 'GET', url: '/api/fails' });
-
-            // request doesn't check errorCode, it just returns the response
-            // ensureSuccess() is responsible for throwing on non-zero errorCode
-            expect(result).toEqual({ errorCode: 1234, msg: 'Something went wrong' });
-        });
-
-        it('should handle network errors', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockRejectedValue(new Error('Network timeout'));
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-
-            await expect(handler.request<unknown>({ method: 'GET', url: '/api/network' })).rejects.toThrow('Network timeout');
-        });
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        const pending = request.get(request.buildOrgPath('/sites'));
+        await vi.runAllTimersAsync();
+        await expect(pending).resolves.toEqual(omadaOk({ ok: true }));
+        vi.useRealTimers();
     });
 
-    describe('fetchPaginated', () => {
-        it('should fetch all pages until totalRows is reached', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            // First page
-            mockAxiosInstance.request
-                .mockResolvedValueOnce({
-                    data: {
-                        errorCode: 0,
-                        msg: 'Success',
-                        result: {
-                            data: [{ id: 1 }, { id: 2 }],
-                            totalRows: 3,
-                        },
-                    },
-                })
-                // Second page
-                .mockResolvedValueOnce({
-                    data: {
-                        errorCode: 0,
-                        msg: 'Success',
-                        result: {
-                            data: [{ id: 3 }],
-                            totalRows: 3,
-                        },
-                    },
-                });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.fetchPaginated<{ id: number }>('/api/items');
-
-            expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
-            expect(result).toEqual([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    it('retries once after an auth error in client-credentials mode', async () => {
+        let calls = 0;
+        const oauth: OmadaConnectionConfig = {
+            ...config,
+            authMode: 'client-credentials',
+            apiKey: undefined,
+            clientId: 'id',
+            clientSecret: 'secret',
+        };
+        const { client } = createMockHttp((url) => {
+            if (url.includes('/openapi/authorize/token')) {
+                return jsonResponse(omadaOk({ accessToken: 'AT-1', tokenType: bearerType(), expiresIn: 7200, refreshToken: 'RT' }));
+            }
+            calls += 1;
+            if (calls === 1) {
+                return jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 401);
+            }
+            return jsonResponse(omadaOk({ ok: true }));
         });
+        const request = new RequestHandler(client, new AuthManager(client, oauth), oauth);
+        await expect(request.get(request.buildOrgPath('/sites'))).resolves.toEqual(omadaOk({ ok: true }));
 
-        it('should stop when page returns empty data', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request
-                .mockResolvedValueOnce({
-                    data: {
-                        errorCode: 0,
-                        msg: 'Success',
-                        result: {
-                            data: [{ id: 1 }],
-                            totalRows: 10,
-                        },
-                    },
-                })
-                .mockResolvedValueOnce({
-                    data: {
-                        errorCode: 0,
-                        msg: 'Success',
-                        result: {
-                            data: [],
-                            totalRows: 10,
-                        },
-                    },
-                });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = await handler.fetchPaginated<{ id: number }>('/api/items');
-
-            expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
-            expect(result).toEqual([{ id: 1 }]);
+        const messageAuth = createMockHttp((url) => {
+            if (url.includes('/openapi/authorize/token')) {
+                return jsonResponse(omadaOk({ accessToken: 'AT-1', tokenType: 'bearer', expiresIn: 7200 }));
+            }
+            return jsonResponse({ errorCode: 1, msg: 'token expired' }, 200);
         });
-
-        it('should pass additional params to each page request', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            mockAxiosInstance.request.mockResolvedValue({
-                data: {
-                    errorCode: 0,
-                    msg: 'Success',
-                    result: {
-                        data: [],
-                        totalRows: 0,
-                    },
-                },
-            });
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            await handler.fetchPaginated('/api/items', { siteId: 'test-site', filter: 'active' });
-
-            expect(mockAxiosInstance.request).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    params: expect.objectContaining({
-                        page: 1,
-                        pageSize: 200,
-                        siteId: 'test-site',
-                        filter: 'active',
-                    }),
-                })
-            );
-        });
+        const messageOauth: OmadaConnectionConfig = {
+            ...config,
+            authMode: 'client-credentials',
+            apiKey: undefined,
+            clientId: 'id',
+            clientSecret: 'secret',
+        };
+        const retrying = new RequestHandler(messageAuth.client, new AuthManager(messageAuth.client, messageOauth), messageOauth);
+        await retrying.get(retrying.buildOrgPath('/sites'));
     });
 
-    describe('ensureSuccess', () => {
-        it('should return result for successful response', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
+    it('throws on API and HTTP failures', async () => {
+        const { client } = createMockHttp(() => jsonResponse({ errorCode: -1, msg: 'nope' }));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        expect(() => request.ensureSuccess({ errorCode: -1, msg: 'nope' })).toThrow(/nope/);
 
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = handler.ensureSuccess({
-                errorCode: 0,
-                msg: 'Success',
-                result: { value: 123 },
-            });
+        const httpFail = createMockHttp(() => ({
+            status: 500,
+            ok: false,
+            headers: new Headers(),
+            json: () => {
+                throw new Error('not json');
+            },
+            text: async () => 'boom',
+        }));
+        const failing = new RequestHandler(httpFail.client, new AuthManager(httpFail.client, config), config);
+        await expect(failing.get('/x')).resolves.toEqual({ errorCode: -1, msg: 'boom' });
 
-            expect(result).toEqual({ value: 123 });
-        });
-
-        it('should throw error for non-zero errorCode', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-
-            expect(() =>
-                handler.ensureSuccess({
-                    errorCode: 1001,
-                    msg: 'Invalid parameters',
-                    result: null,
-                })
-            ).toThrow('Invalid parameters');
-        });
-
-        it('should return empty object if result is missing', async () => {
-            const { RequestHandler } = await import('../../src/omadaClient/request.js');
-
-            const handler = new RequestHandler(mockAxiosInstance as never, mockAuthManager as never);
-            const result = handler.ensureSuccess({
-                errorCode: 0,
-                msg: 'Success',
-                result: undefined,
-            });
-
-            expect(result).toEqual({});
-        });
+        const noCode = createMockHttp(() => ({
+            status: 502,
+            ok: false,
+            headers: new Headers(),
+            json: async () => ({ msg: 'bad gateway' }),
+            text: async () => 'bad gateway',
+        }));
+        const bare = new RequestHandler(noCode.client, new AuthManager(noCode.client, config), config);
+        await expect(bare.get('/x')).rejects.toThrow(/HTTP 502/);
     });
 });
+
+function bearerType(): string {
+    return 'bearer';
+}

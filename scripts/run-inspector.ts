@@ -33,8 +33,8 @@ const validModes = ['dev', 'build'];
 
 if (config.useHttp) {
     // HTTP mode: connect inspector to running server
-    const port = config.httpPort ?? 3000;
-    const httpPath = config.httpPath ?? '/mcp';
+    const port = config.httpPort;
+    const httpPath = config.httpPath;
     const serverUrl = `http://localhost:${port}${httpPath}`;
 
     logger.info(`Starting MCP Inspector for streamable-http transport at ${serverUrl}`);

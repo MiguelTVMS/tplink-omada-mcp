@@ -217,6 +217,7 @@ describe('config-validations', () => {
 
         it('should handle root path', () => {
             expect(normalizePath('/')).toBe('/');
+            expect(normalizePath('///')).toBe('/');
         });
 
         it('should handle empty string', () => {

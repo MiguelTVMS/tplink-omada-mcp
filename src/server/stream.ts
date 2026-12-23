@@ -1,12 +1,16 @@
-import { randomUUID } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+
 import type { EnvironmentConfig } from '../config.js';
+import { toConnectionConfig } from '../config.js';
 import { OmadaClient } from '../omadaClient/index.js';
 import { registerAllTools } from '../tools/index.js';
 import { logger } from '../utils/logger.js';
-import { extractAuthFromHeaders, resolveOmadaConfig } from '../utils/omada-headers.js';
+
 import { createServer } from './common.js';
+import { SessionManager } from './sessions.js';
 
 export interface StreamTransportState {
     transport: StreamableHTTPServerTransport;
@@ -14,13 +18,7 @@ export interface StreamTransportState {
     connected: boolean;
     closed: boolean;
     lastAccessed: number;
-}
-
-type StreamSessionMap = Map<string, StreamTransportState>;
-
-interface StreamLifecycleHooks {
-    onSessionInitialized?: (sessionId: string) => void;
-    onSessionClosed?: (sessionId: string) => void;
+    close(): Promise<void>;
 }
 
 function respondWithJson(res: ServerResponse, statusCode: number, payload: unknown): void {
@@ -32,39 +30,46 @@ function respondWithJson(res: ServerResponse, statusCode: number, payload: unkno
     res.end(body);
 }
 
+export function isAuthorized(req: IncomingMessage, expectedToken: string | undefined): boolean {
+    if (!expectedToken) {
+        return false;
+    }
+    const header = req.headers.authorization;
+    if (!header || Array.isArray(header) || !header.startsWith('Bearer ')) {
+        return false;
+    }
+    const provided = header.slice('Bearer '.length);
+    const expected = Buffer.from(expectedToken);
+    const actual = Buffer.from(provided);
+    if (expected.length !== actual.length) {
+        return false;
+    }
+    return timingSafeEqual(expected, actual);
+}
+
 async function connectSession(state: StreamTransportState): Promise<void> {
     if (state.connected || state.closed) {
         return;
     }
-
-    if (typeof state.server.connect === 'function') {
-        await state.server.connect(state.transport);
-        state.connected = true;
-    }
+    await state.server.connect(state.transport);
+    state.connected = true;
 }
 
-async function closeTransport(state: StreamTransportState, sessionId?: string): Promise<void> {
+async function closeTransport(state: StreamTransportState): Promise<void> {
     if (state.closed) {
         return;
     }
-
     state.closed = true;
     state.connected = false;
-
     try {
-        if (typeof state.server.close === 'function') {
-            await state.server.close();
-        }
+        await state.server.close();
     } catch (error) {
-        logger.error('Failed to close Streamable HTTP server', { error, sessionId });
+        logger.error('Failed to close Streamable HTTP server', { error: error instanceof Error ? error.message : String(error) });
     }
-
     try {
-        if (typeof state.transport.close === 'function') {
-            await state.transport.close();
-        }
+        await state.transport.close();
     } catch (error) {
-        logger.error('Failed to close Streamable HTTP transport', { error, sessionId });
+        logger.error('Failed to close Streamable HTTP transport', { error: error instanceof Error ? error.message : String(error) });
     }
 }
 
@@ -76,127 +81,92 @@ function getSessionIdFromHeaders(req: IncomingMessage): string | undefined {
     return header;
 }
 
-/**
- * Creates a Streamable HTTP transport
- * This implements the MCP protocol version 2025-03-26
- */
-export function createStreamTransport(client: OmadaClient, config: EnvironmentConfig, hooks?: StreamLifecycleHooks): StreamTransportState {
+export function createSessionManager(config: EnvironmentConfig): SessionManager<StreamTransportState> {
+    return new SessionManager<StreamTransportState>(config.httpMaxSessions, config.httpSessionIdleTimeoutMs);
+}
+
+export function createStreamTransport(
+    client: OmadaClient,
+    config: EnvironmentConfig,
+    sessions: SessionManager<StreamTransportState>
+): StreamTransportState {
     const mcpServer = createServer();
-    registerAllTools(mcpServer, client, config.toolCategories);
+    registerAllTools(mcpServer, client);
 
-    logger.info('Starting Streamable HTTP transport; Mcp-Session-Id headers are optional in client-credentials mode');
-
-    const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => randomUUID(),
-        allowedOrigins: config.httpAllowedOrigins,
-        enableDnsRebindingProtection: true,
-        onsessioninitialized: (sessionId: string) => {
-            logger.info('Session initialized', { sessionId });
-            hooks?.onSessionInitialized?.(sessionId);
-        },
-        onsessionclosed: (sessionId: string) => {
-            logger.info('Session closed', { sessionId });
-            hooks?.onSessionClosed?.(sessionId);
-        },
-    });
-
-    transport.onerror = (error: Error) => {
-        logger.error('Streamable HTTP transport error', {
-            error,
-            message: error.message,
-        });
-    };
-
-    return {
-        transport,
+    const state: StreamTransportState = {
+        transport: undefined as unknown as StreamableHTTPServerTransport,
         server: mcpServer,
         connected: false,
         closed: false,
         lastAccessed: Date.now(),
+        close: async () => undefined,
     };
+
+    const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: () => randomUUID(),
+        allowedOrigins: config.httpAllowedOrigins.includes('*') ? undefined : config.httpAllowedOrigins,
+        enableDnsRebindingProtection: !config.httpAllowedOrigins.includes('*'),
+        onsessioninitialized: (sessionId: string) => {
+            void sessions.add(sessionId, state);
+            logger.info('Session initialized', { sessionId });
+        },
+        onsessionclosed: (sessionId: string) => {
+            void sessions.remove(sessionId);
+            logger.info('Session closed', { sessionId });
+        },
+    });
+
+    transport.onerror = (error: Error) => {
+        logger.error('Streamable HTTP transport error', { message: error.message });
+    };
+
+    state.transport = transport;
+    state.close = async () => {
+        await closeTransport(state);
+    };
+    return state;
 }
 
-/**
- * Handles incoming Streamable HTTP requests (GET, POST, DELETE) using persistent session state.
- * For new sessions, resolves Omada credentials from env config (wins) and request headers (fallback).
- * Existing sessions reuse the OmadaClient that was created when the session was initialized.
- */
 export async function handleStreamRequest(
     config: EnvironmentConfig,
     req: IncomingMessage,
     res: ServerResponse,
-    parsedBody: unknown = undefined,
-    sessions: StreamSessionMap
+    parsedBody: unknown,
+    sessions: SessionManager<StreamTransportState>
 ): Promise<void> {
-    const originHeader = req.headers.origin;
-    const hostHeader = req.headers.host;
+    if (!isAuthorized(req, config.httpAuthToken)) {
+        respondWithJson(res, 401, { error: 'Unauthorized' });
+        return;
+    }
+
     const headerSessionId = getSessionIdFromHeaders(req);
-
-    logger.info('Streamable HTTP request received', {
-        method: req.method,
-        url: req.url,
-        sessionId: headerSessionId ?? undefined,
-        origin: originHeader ?? '(not set)',
-        host: hostHeader ?? '(not set)',
-    });
-
-    let state: StreamTransportState | undefined = headerSessionId ? sessions.get(headerSessionId) : undefined;
+    let state = headerSessionId ? sessions.get(headerSessionId) : undefined;
 
     if (headerSessionId && !state) {
-        logger.warn('Stream session not found', { sessionId: headerSessionId, method: req.method, url: req.url });
         respondWithJson(res, 404, { error: 'Stream session not found', jsonrpc: '2.0', id: null });
         return;
     }
 
-    const isNewSession = !state;
     if (!state) {
-        // Resolve Omada credentials for the new session from env (wins) and request headers
-        const headerAuth = extractAuthFromHeaders(req.headers);
-        const omadaConfig = resolveOmadaConfig(config, headerAuth);
-        const client = new OmadaClient(omadaConfig);
-
-        let pendingState: StreamTransportState;
-        const lifecycleHooks: StreamLifecycleHooks = {
-            onSessionInitialized: (sessionId: string) => {
-                sessions.set(sessionId, pendingState);
-                logger.debug('Registered Streamable HTTP session', { sessionId });
-            },
-            onSessionClosed: (sessionId: string) => {
-                sessions.delete(sessionId);
-                void closeTransport(pendingState, sessionId);
-            },
-        };
-        pendingState = createStreamTransport(client, config, lifecycleHooks);
-        state = pendingState;
+        const client = new OmadaClient(toConnectionConfig(config));
+        state = createStreamTransport(client, config, sessions);
         await connectSession(state);
     }
 
+    if (headerSessionId) {
+        sessions.touch(headerSessionId);
+    }
     state.lastAccessed = Date.now();
 
-    try {
-        await state.transport.handleRequest(req, res, parsedBody);
+    req.on('close', () => {
+        if (headerSessionId) {
+            sessions.touch(headerSessionId);
+        }
+    });
 
-        logger.debug('Streamable HTTP request handled', {
-            method: req.method,
-            sessionId: headerSessionId ?? (isNewSession ? '(new-session)' : undefined),
-        });
-    } catch (error) {
-        logger.error('Failed to handle Streamable HTTP request', {
-            error,
-            method: req.method,
-            url: req.url,
-            origin: originHeader ?? '(not set)',
-            host: hostHeader ?? '(not set)',
-            allowedOrigins: config.httpAllowedOrigins,
-        });
-        throw error;
-    }
+    await state.transport.handleRequest(req, res, parsedBody);
 }
 
-export async function closeAllStreamSessions(sessions: StreamSessionMap): Promise<void> {
-    for (const [sessionId, state] of sessions.entries()) {
-        await closeTransport(state, sessionId);
-        sessions.delete(sessionId);
-        logger.info('Closed Streamable HTTP session', { sessionId });
-    }
+export async function closeAllStreamSessions(sessions: SessionManager<StreamTransportState>): Promise<void> {
+    await sessions.closeAll();
 }

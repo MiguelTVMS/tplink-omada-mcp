@@ -1,0 +1,14 @@
+{
+    "name": "tplink-omada-mcp",
+    "displayName": "TP-Link Omada MCP",
+    "version": "1.0.0",
+    "description": "Unofficial read-only MCP server for TP-Link Omada Controller home and homelab visibility.",
+    "author": "MiguelTVMS",
+    "homepage": "https://github.com/MiguelTVMS/tplink-omada-mcp",
+    "mcpServers": {
+        "omada": {
+            "command": "npx",
+            "args": ["-y", "tplink-omada-mcp"]
+        }
+    }
+}

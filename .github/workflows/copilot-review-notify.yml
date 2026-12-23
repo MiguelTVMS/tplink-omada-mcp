@@ -1,30 +1,30 @@
 name: Notify Krennic on Copilot review
 
 on:
-  pull_request_review:
-    types: [submitted]
+    pull_request_review:
+        types: [ submitted ]
 
 jobs:
-  notify:
-    if: ${{ contains(github.event.review.user.login, 'copilot') }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Notify Krennic via OpenClaw hooks
-        run: |
-          PR_NUMBER="${{ github.event.pull_request.number }}"
-          PR_TITLE="${{ github.event.pull_request.title }}"
-          PR_URL="${{ github.event.pull_request.html_url }}"
-          REVIEW_STATE="${{ github.event.review.state }}"
+    notify:
+        if: ${{ contains(github.event.review.user.login, 'copilot') }}
+        runs-on: ubuntu-latest
+        steps:
+            - name: Notify Krennic via OpenClaw hooks
+              run: |
+                  PR_NUMBER="${{ github.event.pull_request.number }}"
+                  PR_TITLE="${{ github.event.pull_request.title }}"
+                  PR_URL="${{ github.event.pull_request.html_url }}"
+                  REVIEW_STATE="${{ github.event.review.state }}"
 
-          PAYLOAD=$(jq -n \
-            --arg agentId "krennic" \
-            --arg message "Copilot submitted a review on PR #${PR_NUMBER} (${PR_TITLE}) in repo MiguelTVMS/tplink-omada-mcp. Review state: ${REVIEW_STATE}. PR URL: ${PR_URL}." \
-            --argjson deliver true \
-            --arg channel "discord" \
-            --arg to "${{ secrets.OPENCLAW_DISCORD_CHANNEL_ID }}" \
-            '{agentId: $agentId, message: $message, deliver: $deliver, channel: $channel, to: $to}')
+                  PAYLOAD=$(jq -n \
+                    --arg agentId "krennic" \
+                    --arg message "Copilot submitted a review on PR #${PR_NUMBER} (${PR_TITLE}) in repo MiguelTVMS/tplink-omada-mcp. Review state: ${REVIEW_STATE}. PR URL: ${PR_URL}." \
+                    --argjson deliver true \
+                    --arg channel "discord" \
+                    --arg to "${{ secrets.OPENCLAW_DISCORD_CHANNEL_ID }}" \
+                    '{agentId: $agentId, message: $message, deliver: $deliver, channel: $channel, to: $to}')
 
-          curl -sf -X POST "${{ secrets.OPENCLAW_GATEWAY_URL }}/hooks/agent" \
-            -H "Authorization: Bearer ${{ secrets.OPENCLAW_HOOKS_TOKEN }}" \
-            -H "Content-Type: application/json" \
-            -d "$PAYLOAD"
+                  curl -sf -X POST "${{ secrets.OPENCLAW_GATEWAY_URL }}/hooks/agent" \
+                    -H "Authorization: Bearer ${{ secrets.OPENCLAW_HOOKS_TOKEN }}" \
+                    -H "Content-Type: application/json" \
+                    -d "$PAYLOAD"

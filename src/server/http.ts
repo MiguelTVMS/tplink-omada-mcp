@@ -1,22 +1,16 @@
-import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import http from 'node:http';
-import ngrok from '@ngrok/ngrok';
+
 import type { EnvironmentConfig } from '../config.js';
-import { normalizePath, resolvePort } from '../utils/config-validations.js';
+import { normalizePath } from '../utils/config-validations.js';
 import { logger } from '../utils/logger.js';
-import type { StreamTransportState } from './stream.js';
-import { closeAllStreamSessions, handleStreamRequest } from './stream.js';
 
-const DEFAULT_PORT = 3000;
-const HEALTH_PATH = '/healthz';
-
-type ShutdownHandler = () => Promise<void>;
+import { closeAllStreamSessions, createSessionManager, handleStreamRequest, isAuthorized } from './stream.js';
 
 function getRequestUrl(req: IncomingMessage, fallbackPort: number): URL | undefined {
     if (!req.url) {
         return undefined;
     }
-
     const host = req.headers.host ?? `localhost:${fallbackPort}`;
     try {
         return new URL(req.url, `http://${host}`);
@@ -34,213 +28,96 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
     res.end(payload);
 }
 
-function sanitizeHeaders(headers: IncomingHttpHeaders): Record<string, unknown> {
-    const sanitized: Record<string, unknown> = {};
-
-    for (const [key, value] of Object.entries(headers)) {
-        if (value === undefined) {
-            continue;
-        }
-
-        if (Array.isArray(value)) {
-            sanitized[key] = value.map((entry) => sanitizeHeaderValue(key, entry));
-        } else {
-            sanitized[key] = sanitizeHeaderValue(key, value);
-        }
+function applyCors(req: IncomingMessage, res: ServerResponse, config: EnvironmentConfig): boolean {
+    if (!config.httpAllowCors) {
+        return true;
     }
 
-    return sanitized;
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
+    if (!origin) {
+        return true;
+    }
+
+    const allowed = config.httpAllowedOrigins.includes('*') || config.httpAllowedOrigins.some((item) => origin.includes(item));
+    if (!allowed) {
+        sendJson(res, 403, { error: 'Origin not allowed' });
+        return false;
+    }
+
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, Accept, Mcp-Session-Id');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+    return true;
 }
 
-function sanitizeHeaderValue(key: string, value: string): string {
-    const sanitized = isSensitiveKey(key) ? maskValue(value) : value;
-    return typeof sanitized === 'string' ? sanitized : String(sanitized);
-}
-
-function sanitizePayload(payload: unknown): unknown {
-    if (payload === null || payload === undefined) {
-        return payload;
-    }
-
-    if (typeof payload === 'string') {
-        return isLikelySensitiveString(payload) ? maskValue(payload) : payload;
-    }
-
-    if (Array.isArray(payload)) {
-        return payload.map((entry) => sanitizePayload(entry));
-    }
-
-    if (typeof payload === 'object') {
-        const sanitized: Record<string, unknown> = {};
-        for (const [key, value] of Object.entries(payload)) {
-            sanitized[key] = isSensitiveKey(key) ? maskValue(value) : sanitizePayload(value);
-        }
-        return sanitized;
-    }
-
-    return payload;
-}
-
-function isSensitiveKey(key: string): boolean {
-    const normalized = key.toLowerCase();
-    return (
-        normalized.includes('authorization') ||
-        normalized.includes('token') ||
-        normalized.includes('secret') ||
-        normalized.includes('password') ||
-        normalized.includes('cookie') ||
-        normalized.includes('client-id')
-    );
-}
-
-function isLikelySensitiveString(value: string): boolean {
-    return value.length > 16 && /[A-Za-z0-9+/=]{16,}/.test(value);
-}
-
-function maskValue(value: unknown): unknown {
-    if (typeof value === 'string') {
-        if (value.length <= 8) {
-            return '********';
-        }
-        return `${value.slice(0, 4)}…${value.slice(-4)}`;
-    }
-
-    if (Array.isArray(value)) {
-        return value.map(() => '********');
-    }
-
-    if (typeof value === 'object' && value !== null) {
-        return '[masked-object]';
-    }
-
-    return '********';
-}
-
-async function createShutdownHandler(signal: NodeJS.Signals, closeHttp: () => Promise<void>, closeSessions: () => Promise<void>): Promise<void> {
-    logger.warn('Received shutdown signal', { signal });
-
-    try {
-        await closeSessions();
-    } catch (error) {
-        logger.error('Error closing MCP sessions', { error });
-    }
-
-    try {
-        await closeHttp();
-    } catch (error) {
-        logger.error('Error closing HTTP server', { error });
-    }
-}
-
-/**
- * Starts the HTTP server with the Streamable HTTP transport.
- * Omada credentials are resolved per-connection/session from env vars (always win)
- * and request headers (x-omada-client-id, x-omada-client-secret, x-omada-omadac-id).
- */
-export async function startHttpServer(config: EnvironmentConfig): Promise<void> {
-    const transport = config.httpTransport;
-    logger.info('Starting HTTP server', { transport });
-
-    const port = resolvePort(config.httpPort, DEFAULT_PORT);
-    const host = config.httpBindAddr ?? '127.0.0.1';
-    const endpointPath = normalizePath(config.httpPath ?? '/mcp');
-
-    const streamSessions = new Map<string, StreamTransportState>();
+export async function startHttpServer(config: EnvironmentConfig): Promise<http.Server> {
+    const port = config.httpPort;
+    const host = config.httpBindAddr;
+    const endpointPath = normalizePath(config.httpPath);
+    const sessions = createSessionManager(config);
+    sessions.startSweeper();
 
     const httpServer = http.createServer((req, res) => {
         void (async () => {
             const url = getRequestUrl(req, port);
             if (!url) {
-                logger.warn('HTTP request rejected', {
-                    reason: 'invalid-url',
-                    method: req.method,
-                    url: req.url,
-                });
                 sendJson(res, 400, { error: 'Invalid request URL.' });
                 return;
             }
 
-            logger.debug('HTTP request headers', {
-                method: req.method,
-                path: url.pathname,
-                headers: sanitizeHeaders(req.headers),
-            });
+            if (!applyCors(req, res, config)) {
+                return;
+            }
+
+            if (req.method === 'OPTIONS') {
+                res.writeHead(204);
+                res.end();
+                return;
+            }
+
+            if (config.httpEnableHealthcheck && url.pathname === config.httpHealthcheckPath) {
+                sendJson(res, 200, { status: 'ok' });
+                return;
+            }
+
+            if (url.pathname !== endpointPath) {
+                sendJson(res, 404, { error: 'Not Found' });
+                return;
+            }
+
+            if (!isAuthorized(req, config.httpAuthToken)) {
+                sendJson(res, 401, { error: 'Unauthorized' });
+                return;
+            }
 
             const bodyChunks: Buffer[] = [];
-            const shouldCaptureBody = (req.method ?? 'GET').toUpperCase() !== 'GET';
-            if (shouldCaptureBody) {
+            if ((req.method ?? 'GET').toUpperCase() !== 'GET') {
                 req.on('data', (chunk) => {
-                    const bufferChunk = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
-                    bodyChunks.push(bufferChunk);
+                    bodyChunks.push(typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk);
                 });
-
                 await new Promise<void>((resolve) => {
                     req.on('end', () => resolve());
                 });
             }
 
-            logger.info('HTTP request received', {
-                method: req.method,
-                path: url.pathname,
-                query: url.search,
-                sessionId: req.headers['mcp-session-id'] ?? undefined,
-            });
-
-            // Health check endpoint
-            if (config.httpEnableHealthcheck && url.pathname === (config.httpHealthcheckPath ?? HEALTH_PATH)) {
-                logger.debug('Health check request served');
-                sendJson(res, 200, { status: 'ok' });
-                return;
-            }
-
-            let parsedBody: unknown = null;
-            if (shouldCaptureBody && bodyChunks.length > 0) {
+            let parsedBody: unknown;
+            if (bodyChunks.length > 0) {
                 const rawBody = Buffer.concat(bodyChunks).toString('utf8');
-                if (rawBody.length > 0) {
-                    try {
-                        parsedBody = JSON.parse(rawBody);
-                    } catch {
-                        parsedBody = rawBody;
-                    }
-
-                    logger.debug('HTTP request body', {
-                        method: req.method,
-                        path: url.pathname,
-                        length: rawBody.length,
-                        body: sanitizePayload(parsedBody),
-                    });
+                try {
+                    parsedBody = JSON.parse(rawBody);
+                } catch {
+                    sendJson(res, 400, { error: 'Invalid JSON body' });
+                    return;
                 }
             }
 
             try {
-                // Streamable HTTP Transport handling
-                if (url.pathname === endpointPath) {
-                    await handleStreamRequest(config, req, res, parsedBody, streamSessions);
-                } else {
-                    sendJson(res, 404, { error: 'Not Found' });
-                }
-
-                logger.info('MCP request handled successfully', {
-                    path: url.pathname,
-                    method: req.method,
-                });
+                await handleStreamRequest(config, req, res, parsedBody, sessions);
             } catch (error) {
-                if (error instanceof Error && error.message.startsWith('Missing required Omada credentials')) {
-                    logger.warn('Request rejected: missing Omada credentials', { error: error.message });
-                    if (!res.headersSent) {
-                        sendJson(res, 401, { error: error.message });
-                    } else {
-                        res.end();
-                    }
-                    return;
-                }
-                logger.error('Failed to handle MCP HTTP request', { error });
+                logger.error('Failed to handle MCP HTTP request', { error: error instanceof Error ? error.message : String(error) });
                 if (!res.headersSent) {
-                    sendJson(res, 500, {
-                        jsonrpc: '2.0',
-                        error: { code: -32000, message: 'Internal server error' },
-                        id: null,
-                    });
+                    sendJson(res, 500, { jsonrpc: '2.0', error: { code: -32000, message: 'Internal server error' }, id: null });
                 } else {
                     res.end();
                 }
@@ -248,75 +125,27 @@ export async function startHttpServer(config: EnvironmentConfig): Promise<void> 
         })();
     });
 
-    httpServer.on('clientError', (error, socket) => {
-        logger.error('HTTP client error', { error });
-        socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
-    });
-
     await new Promise<void>((resolve) => {
         httpServer.listen(port, host, () => {
-            const displayHost = host === '0.0.0.0' ? 'localhost' : host;
-            logger.info('HTTP server listening', {
-                endpoint: `http://${displayHost}:${port}${endpointPath}`,
-                transport,
-            });
-            if (config.httpEnableHealthcheck) {
-                logger.info('HTTP health check available', {
-                    endpoint: `http://${displayHost}:${port}${config.httpHealthcheckPath ?? HEALTH_PATH}`,
-                });
-            }
-            logger.info('HTTP server ready');
+            logger.info('HTTP server listening', { endpoint: `http://${host}:${port}${endpointPath}` });
             resolve();
         });
     });
 
-    // Start ngrok tunnel if configured
-    if (config.httpNgrokEnabled) {
-        if (!config.httpNgrokAuthToken) {
-            logger.warn('Ngrok enabled but no auth token provided; skipping tunnel setup');
-        } else {
-            try {
-                const listener = await ngrok.forward({
-                    addr: port,
-                    authtoken: config.httpNgrokAuthToken,
-                });
-                const url = listener.url();
-                logger.info('Ngrok tunnel established', { url });
-            } catch (error) {
-                logger.error('Failed to start ngrok tunnel', {
-                    error: error instanceof Error ? error.message : String(error),
-                });
-            }
-        }
-    }
-
-    let shuttingDown: boolean = false;
-    const closeHttp: ShutdownHandler = () =>
-        new Promise((resolve) => {
+    const shutdown = async () => {
+        await closeAllStreamSessions(sessions);
+        await new Promise<void>((resolve) => {
             httpServer.close(() => resolve());
         });
-    const closeSessions: ShutdownHandler = async () => {
-        await closeAllStreamSessions(streamSessions);
     };
 
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.on(signal, () => {
-            if (!shuttingDown) {
-                shuttingDown = true;
-                void createShutdownHandler(signal, closeHttp, closeSessions);
-            }
+            void shutdown();
         });
     }
+
+    return httpServer;
 }
 
-export {
-    getRequestUrl,
-    sendJson,
-    sanitizeHeaders,
-    sanitizeHeaderValue,
-    sanitizePayload,
-    isSensitiveKey,
-    isLikelySensitiveString,
-    maskValue,
-    createShutdownHandler,
-};
+export { applyCors, getRequestUrl, sendJson };

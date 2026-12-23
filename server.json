@@ -1,0 +1,27 @@
+{
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "io.github.MiguelTVMS/tplink-omada-mcp",
+    "description": "Unofficial read-only MCP server for TP-Link Omada Controller home and homelab visibility.",
+    "repository": {
+        "url": "https://github.com/MiguelTVMS/tplink-omada-mcp",
+        "source": "github"
+    },
+    "version": "1.0.0",
+    "packages": [
+        {
+            "registryType": "npm",
+            "identifier": "tplink-omada-mcp",
+            "version": "1.0.0",
+            "transport": {
+                "type": "stdio"
+            },
+            "environmentVariables": [
+                { "name": "OMADA_BASE_URL", "description": "Omada controller base URL", "isRequired": true },
+                { "name": "OMADA_OMADAC_ID", "description": "Omada ID or customer ID", "isRequired": true },
+                { "name": "OMADA_API_KEY", "description": "Static API key (AK-...)", "isRequired": false, "isSecret": true },
+                { "name": "OMADA_CLIENT_ID", "description": "OAuth2 client ID", "isRequired": false },
+                { "name": "OMADA_CLIENT_SECRET", "description": "OAuth2 client secret", "isRequired": false, "isSecret": true }
+            ]
+        }
+    ]
+}
