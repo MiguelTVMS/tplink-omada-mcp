@@ -16,10 +16,14 @@ function createClient(): OmadaClient {
         getControllerStatus: vi.fn(async () => ({ controllerVersion: '6.5.0' })),
         getNetworkOverview: vi.fn(async () => [{ type: 'ap', total: 1 }]),
         getWan: vi.fn(async () => ({ gateways: [] })),
-        listDevices: vi.fn(async () => [{ mac: 'AA', name: 'AP' }]),
+        listDevices: vi.fn(async (_site: unknown, _query: unknown, detail?: string) =>
+            detail === 'full' ? [{ mac: 'AA', name: 'AP', firmwareVersion: '1.0', cpuUtil: 12 }] : [{ mac: 'AA', name: 'AP', type: 'ap' }]
+        ),
         resolveDevice: vi.fn(async () => ({ mac: 'AA', name: 'AP', type: 'ap' })),
         getDeviceDetail: vi.fn(async () => ({ name: 'AP' })),
-        listClients: vi.fn(async () => [{ mac: 'BB', name: 'Phone' }]),
+        listClients: vi.fn(async (_site: unknown, _query: unknown, detail?: string) =>
+            detail === 'full' ? [{ mac: 'BB', name: 'Phone', vlanId: 10, trafficDown: 99 }] : [{ mac: 'BB', name: 'Phone', ssid: 'Home' }]
+        ),
         resolveClient: vi.fn(async () => ({ mac: 'BB', name: 'Phone' })),
         getClientDetail: vi.fn(async () => ({ name: 'Phone' })),
         getWifi: vi.fn(async () => ({ ssids: [] })),
@@ -71,9 +75,19 @@ describe('tools', () => {
         expect((await invoke('omada_list_sites', {})).structuredContent).toHaveProperty('sites');
         expect((await invoke('omada_get_site', { site: 'Home', detail: 'full' })).structuredContent).toHaveProperty('site');
         expect((await invoke('omada_overview', { detail: 'summary' })).structuredContent).toMatchObject({ mspMode: false });
-        expect((await invoke('omada_list_devices', {})).structuredContent).toHaveProperty('devices');
+        expect((await invoke('omada_list_devices', { detail: 'summary' })).structuredContent).toMatchObject({
+            devices: [{ mac: 'AA', name: 'AP', type: 'ap' }],
+        });
+        expect((await invoke('omada_list_devices', { detail: 'full' })).structuredContent).toMatchObject({
+            devices: [{ mac: 'AA', name: 'AP', firmwareVersion: '1.0', cpuUtil: 12 }],
+        });
         expect((await invoke('omada_get_device', { device: 'AP' })).structuredContent).toHaveProperty('device');
-        expect((await invoke('omada_find_clients', { query: 'Phone' })).structuredContent).toHaveProperty('clients');
+        expect((await invoke('omada_find_clients', { query: 'Phone', detail: 'summary' })).structuredContent).toMatchObject({
+            clients: [{ mac: 'BB', name: 'Phone', ssid: 'Home' }],
+        });
+        expect((await invoke('omada_find_clients', { query: 'Phone', detail: 'full' })).structuredContent).toMatchObject({
+            clients: [{ mac: 'BB', name: 'Phone', vlanId: 10, trafficDown: 99 }],
+        });
         expect((await invoke('omada_get_client', { client: 'Phone' })).structuredContent).toHaveProperty('client');
         expect((await invoke('omada_wifi', {})).structuredContent).toHaveProperty('wifi');
         expect((await invoke('omada_network', {})).structuredContent).toHaveProperty('network');

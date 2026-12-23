@@ -7,6 +7,7 @@ import { SessionManager } from '../../src/server/sessions.js';
 import {
     closeAllStreamSessions,
     createSessionManager,
+    createStreamTransport,
     handleStreamRequest,
     isAuthorized,
     type StreamTransportState,
@@ -39,8 +40,8 @@ vi.mock('@modelcontextprotocol/sdk/server/streamableHttp.js', () => ({
         }
     ) {
         this.handleRequest = vi.fn(() => {
-            const sessionId = options.sessionIdGenerator?.() ?? 'sess-1';
-            options.onsessioninitialized?.(sessionId);
+            options.sessionIdGenerator?.();
+            options.onsessioninitialized?.('sess-1');
         });
         this.close = vi.fn(() => {
             options.onsessionclosed?.('sess-1');
@@ -82,6 +83,7 @@ describe('stream transport', () => {
         expect(isAuthorized({ headers: {} } as IncomingMessage, 'token')).toBe(false);
         expect(isAuthorized({ headers: { authorization: 'Bearer token' } } as IncomingMessage, 'token')).toBe(true);
         expect(isAuthorized({ headers: { authorization: 'Bearer nope!' } } as IncomingMessage, 'token')).toBe(false);
+        expect(isAuthorized({ headers: { authorization: 'Bearer tokez' } } as IncomingMessage, 'token')).toBe(false);
 
         const sessions = createSessionManager(config);
         const res = mockRes();
@@ -123,5 +125,31 @@ describe('stream transport', () => {
             {},
             sessions
         );
+    });
+
+    it('covers connected session reuse, array session headers, and wildcard origins', async () => {
+        const sessions = new SessionManager<StreamTransportState>(4, 1000);
+        const state = createStreamTransport({} as never, { ...config, httpAllowedOrigins: ['*'] }, sessions);
+        await handleStreamRequest(
+            { ...config, httpAllowedOrigins: ['*'] },
+            { headers: { authorization: 'Bearer token' }, on: vi.fn() } as unknown as IncomingMessage,
+            mockRes(),
+            {},
+            sessions
+        );
+        const live = sessions.get('sess-1') ?? state;
+        await handleStreamRequest(
+            config,
+            {
+                headers: { authorization: 'Bearer token', 'mcp-session-id': ['sess-1'] },
+                on: (_event: string, handler: () => void) => handler(),
+            } as unknown as IncomingMessage,
+            mockRes(),
+            {},
+            sessions
+        );
+        await live.close();
+        await live.close();
+        await sessions.closeAll();
     });
 });

@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
-
+import { rootCertificates } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { createHttpClient, createTlsDispatcher } from '../../src/omadaClient/http.js';
+import { buildTlsCaOption, createHttpClient, createTlsDispatcher } from '../../src/omadaClient/http.js';
 
 describe('http client', () => {
     const servers: Array<ReturnType<typeof createServer>> = [];
@@ -22,6 +22,15 @@ describe('http client', () => {
         const dispatcher = createTlsDispatcher({ strictSsl: true, caCert: '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----' });
         expect(dispatcher).toBeDefined();
         expect(createTlsDispatcher({ strictSsl: false })).toBeDefined();
+    });
+
+    it('appends a custom CA to Node root certificates instead of replacing them', () => {
+        const customCa = '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----';
+        const ca = buildTlsCaOption(customCa);
+        expect(ca?.[0]).toBe(customCa);
+        expect(ca?.slice(1)).toEqual([...rootCertificates]);
+        expect(ca).toHaveLength(rootCertificates.length + 1);
+        expect(buildTlsCaOption()).toBeUndefined();
     });
 
     it('performs HTTP requests against a local mock server', async () => {

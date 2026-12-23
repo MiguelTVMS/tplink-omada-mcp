@@ -100,7 +100,10 @@ describe('OmadaClient', () => {
             if (url.includes('wifi-summary') || url.includes('/channels') || url.includes('isp/load')) {
                 return omadaOk({ ok: true });
             }
-            if (url.includes('wireless-network/ssids')) {
+            if (url.includes('/wireless-network/wlans') && !url.includes('/ssids')) {
+                return omadaOk([{ wlanId: 'wlan-1', name: 'Default' }]);
+            }
+            if (url.includes('/wireless-network/wlans/') && url.includes('/ssids')) {
                 return omadaOk({ totalRows: 1, data: [{ id: 'ssid1', name: 'HomeWiFi', ssidEnable: true, band: 3, security: 3 }] });
             }
             if (url.includes('lan-networks')) {
@@ -120,9 +123,6 @@ describe('OmadaClient', () => {
             }
             if (url.includes('/logs/events')) {
                 return omadaOk({ data: [{ content: 'event' }] });
-            }
-            if (url.includes('/logs/clients')) {
-                return omadaOk({ data: [{ content: 'client-event' }] });
             }
             if (url.includes('controller-status')) {
                 return omadaOk({ controllerVersion: '6.5.0' });
@@ -201,5 +201,54 @@ describe('OmadaClient', () => {
         await expect(omada.resolveDevice(site, 'nope')).rejects.toThrow(/not found/);
         await expect(omada.resolveClient(site, 'nope')).rejects.toThrow(/not found/);
         await expect(omada.troubleshoot(site, 'nope')).rejects.toThrow(/not found/);
+    });
+
+    it('covers remaining site, event, wifi, and client resolution branches', async () => {
+        const omada = clientWith((url) => {
+            if (url.includes('/sites?')) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [
+                        { siteId: 's1', name: 'Home' },
+                        { siteId: 's2', name: 'Office' },
+                    ],
+                });
+            }
+            if (url.includes('/clients') && !url.includes('/clients/')) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [
+                        { mac: '11-22-33-44-55-01', name: 'Phone A' },
+                        { mac: '11-22-33-44-55-02', hostName: 'Phone B' },
+                    ],
+                });
+            }
+            if (url.includes('/wireless-network/wlans') && !url.includes('/ssids')) {
+                return omadaOk([{ wlanId: 'wlan-1', name: 'Default' }]);
+            }
+            if (url.includes('/ssids')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ name: 'Guest', band: 4, security: 4, vlanEnable: false }],
+                });
+            }
+            if (url.includes('/logs/alerts') || url.includes('/logs/events')) {
+                return omadaOk({ data: [] });
+            }
+            if (url.includes('wifi-summary') || url.includes('/channels')) {
+                return omadaOk({ ok: true });
+            }
+            return omadaOk({});
+        });
+
+        await expect(omada.resolveSite('Home')).resolves.toMatchObject({ siteId: 's1' });
+        const site = await omada.resolveSite('s1');
+        await expect(omada.resolveClient(site, 'Phone')).rejects.toThrow(/ambiguous/);
+        expect(await omada.getWifi(site, 'summary')).toMatchObject({
+            ssids: [expect.objectContaining({ security: 'ppsk-without-radius', bands: ['6GHz'] })],
+        });
+        expect(await omada.getEvents(site, { kind: 'alerts', module: 'System' })).toHaveProperty('alerts');
+        expect(await omada.getEvents(site, { kind: 'events', module: 'System' })).toHaveProperty('events');
+        expect(await omada.getEvents(site, { kind: 'all' })).toHaveProperty('events');
     });
 });

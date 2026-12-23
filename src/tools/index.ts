@@ -4,12 +4,18 @@ import { z } from 'zod';
 import type { OmadaClient } from '../omadaClient/index.js';
 import { detailField, READ_ONLY_ANNOTATIONS, siteField, toToolResult, wrapToolHandler } from '../server/common.js';
 
+const warningSchema = z.object({
+    source: z.string(),
+    message: z.string(),
+});
+
 const overviewOutput = z.object({
     controller: z.record(z.string(), z.unknown()).optional(),
     sites: z.array(z.record(z.string(), z.unknown())),
     site: z.record(z.string(), z.unknown()).optional(),
     health: z.unknown().optional(),
     wan: z.unknown().optional(),
+    warnings: z.array(warningSchema).optional(),
     mspMode: z.boolean(),
 });
 
@@ -92,6 +98,7 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             const controller = await safeController(client);
             const health = await client.getNetworkOverview(resolved);
             const wan = await client.getWan(resolved, detail ?? 'summary');
+            const warnings = Array.isArray((wan as { warnings?: unknown }).warnings) ? (wan as { warnings: unknown[] }).warnings : [];
             return toToolResult({
                 mspMode: client.isMspMode(),
                 controller,
@@ -99,6 +106,7 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
                 site: resolved,
                 health,
                 wan,
+                warnings,
             });
         })
     );
@@ -120,10 +128,10 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
         },
         wrapToolHandler('omada_list_devices', async ({ site, query, detail }) => {
             const resolved = await client.resolveSite(site);
-            const devices = await client.listDevices(resolved, query);
+            const devices = await client.listDevices(resolved, query, detail ?? 'summary');
             return toToolResult({
                 site: resolved,
-                devices: detail === 'full' ? devices : devices,
+                devices,
             });
         })
     );
@@ -140,6 +148,7 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             outputSchema: z.object({
                 site: z.record(z.string(), z.unknown()),
                 device: z.record(z.string(), z.unknown()),
+                warnings: z.array(warningSchema).optional(),
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
@@ -147,7 +156,8 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             const resolved = await client.resolveSite(site);
             const match = await client.resolveDevice(resolved, device);
             const info = await client.getDeviceDetail(resolved, match, detail ?? 'summary');
-            return toToolResult({ site: resolved, device: info });
+            const warnings = Array.isArray(info.warnings) ? info.warnings : [];
+            return toToolResult({ site: resolved, device: info, warnings });
         })
     );
 
@@ -166,9 +176,9 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
-        wrapToolHandler('omada_find_clients', async ({ site, query }) => {
+        wrapToolHandler('omada_find_clients', async ({ site, query, detail }) => {
             const resolved = await client.resolveSite(site);
-            const clients = await client.listClients(resolved, query);
+            const clients = await client.listClients(resolved, query, detail ?? 'summary');
             return toToolResult({ site: resolved, clients });
         })
     );
@@ -185,6 +195,7 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             outputSchema: z.object({
                 site: z.record(z.string(), z.unknown()),
                 client: z.record(z.string(), z.unknown()),
+                warnings: z.array(warningSchema).optional(),
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
@@ -192,7 +203,8 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             const resolved = await client.resolveSite(site);
             const match = await client.resolveClient(resolved, query);
             const info = await client.getClientDetail(resolved, match, detail ?? 'summary');
-            return toToolResult({ site: resolved, client: info });
+            const warnings = Array.isArray(info.warnings) ? info.warnings : [];
+            return toToolResult({ site: resolved, client: info, warnings });
         })
     );
 
@@ -207,13 +219,15 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             outputSchema: z.object({
                 site: z.record(z.string(), z.unknown()),
                 wifi: z.record(z.string(), z.unknown()),
+                warnings: z.array(warningSchema).optional(),
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
         wrapToolHandler('omada_wifi', async ({ site, detail }) => {
             const resolved = await client.resolveSite(site);
             const wifi = await client.getWifi(resolved, detail ?? 'summary');
-            return toToolResult({ site: resolved, wifi });
+            const warnings = Array.isArray(wifi.warnings) ? wifi.warnings : [];
+            return toToolResult({ site: resolved, wifi, warnings });
         })
     );
 
@@ -249,13 +263,15 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             outputSchema: z.object({
                 site: z.record(z.string(), z.unknown()),
                 wan: z.record(z.string(), z.unknown()),
+                warnings: z.array(warningSchema).optional(),
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
         wrapToolHandler('omada_wan', async ({ site, detail }) => {
             const resolved = await client.resolveSite(site);
             const wan = await client.getWan(resolved, detail ?? 'summary');
-            return toToolResult({ site: resolved, wan });
+            const warnings = Array.isArray(wan.warnings) ? wan.warnings : [];
+            return toToolResult({ site: resolved, wan, warnings });
         })
     );
 
@@ -263,7 +279,7 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
         'omada_events',
         {
             description:
-                'Read recent site alerts and events. Uses Omada 6.5.0 required filters.timeStart/filters.timeEnd and api-version v2 for events.',
+                'Read recent site alerts and events. Uses filters.timeStart/filters.timeEnd and filters.module, including Client events via /logs/events.',
             inputSchema: z.object({
                 site: siteField,
                 kind: z.enum(['alerts', 'events', 'all']).optional().default('all'),
@@ -296,13 +312,15 @@ export function registerAllTools(server: McpServer, client: OmadaClient): void {
             outputSchema: z.object({
                 site: z.record(z.string(), z.unknown()),
                 diagnosis: z.record(z.string(), z.unknown()),
+                warnings: z.array(warningSchema).optional(),
             }),
             annotations: READ_ONLY_ANNOTATIONS,
         },
         wrapToolHandler('omada_troubleshoot', async ({ site, target }) => {
             const resolved = await client.resolveSite(site);
             const diagnosis = await client.troubleshoot(resolved, target);
-            return toToolResult({ site: resolved, diagnosis });
+            const warnings = Array.isArray(diagnosis.warnings) ? diagnosis.warnings : [];
+            return toToolResult({ site: resolved, diagnosis, warnings });
         })
     );
 }

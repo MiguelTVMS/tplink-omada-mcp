@@ -1,3 +1,5 @@
+import { connect } from 'node:net';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import type { EnvironmentConfig } from '../../src/config.js';
@@ -87,6 +89,19 @@ describe('HTTP server', () => {
                 headers: { Authorization: 'Bearer token' },
             });
             expect(get.status).toBe(200);
+
+            const invalid = await new Promise<string>((resolve, reject) => {
+                const socket = connect(server.port, '127.0.0.1', () => {
+                    socket.write('GET http://[ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+                });
+                let data = '';
+                socket.on('data', (chunk) => {
+                    data += chunk.toString('utf8');
+                });
+                socket.on('end', () => resolve(data));
+                socket.on('error', reject);
+            });
+            expect(invalid).toContain('400');
         } finally {
             await server.close();
         }
@@ -107,6 +122,16 @@ describe('HTTP server', () => {
                 body: '{}',
             });
             expect(failed.status).toBe(500);
+            vi.mocked(handleStreamRequest).mockImplementationOnce((_config, _req, res) => {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                throw new Error('after headers');
+            });
+            const partial = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+                body: '{}',
+            });
+            expect(partial.status).toBe(200);
             process.emit('SIGTERM');
         } finally {
             await server.close();

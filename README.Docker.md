@@ -25,6 +25,8 @@ docker run --rm -p 3000:3000 \
 
 See the main [README](https://github.com/MiguelTVMS/tplink-omada-mcp#readme) for tools, authentication, and configuration.
 
+Omada Controller **6.3+** is required for Client Credentials. Static API Keys require **6.4+**. Set `OMADA_CA_CERT_PATH` for a self-signed controller CA; the certificate is appended to the container trust store roots.
+
 ## Contributing
 
 https://github.com/MiguelTVMS/tplink-omada-mcp

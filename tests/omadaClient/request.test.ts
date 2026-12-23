@@ -100,7 +100,7 @@ describe('RequestHandler', () => {
             text: async () => 'boom',
         }));
         const failing = new RequestHandler(httpFail.client, new AuthManager(httpFail.client, config), config);
-        await expect(failing.get('/x')).resolves.toEqual({ errorCode: -1, msg: 'boom' });
+        await expect(failing.get('/x')).resolves.toEqual({ errorCode: -1, msg: 'Omada HTTP 500 for /x: boom' });
 
         const noCode = createMockHttp(() => ({
             status: 502,
@@ -111,6 +111,34 @@ describe('RequestHandler', () => {
         }));
         const bare = new RequestHandler(noCode.client, new AuthManager(noCode.client, config), config);
         await expect(bare.get('/x')).rejects.toThrow(/HTTP 502/);
+    });
+
+    it('strips HTML from HTTP 4xx/5xx bodies and names the status and path', async () => {
+        const html = '<!doctype html><html><body>Whitelabel Error Page</body></html>';
+        const { client } = createMockHttp(() => ({
+            status: 400,
+            ok: false,
+            headers: new Headers(),
+            json: () => Promise.reject(new Error('not json')),
+            text: async () => html,
+        }));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        const payload = await request.get<{ errorCode: number; msg?: string }>('/openapi/v1/omada-1/sites/s1/wireless-network/ssids');
+        expect(payload.errorCode).toBe(-1);
+        expect(payload.msg).toContain('HTTP 400');
+        expect(payload.msg).toContain('/wireless-network/ssids');
+        expect(payload.msg).not.toMatch(/<html/i);
+        expect(payload.msg).not.toMatch(/<!doctype/i);
+        expect(() => request.ensureSuccess(payload)).toThrow(/HTTP 400/);
+        expect(() => request.ensureSuccess(payload)).not.toThrow(/<html/i);
+    });
+
+    it('adds a 6.4+ hint when an API key receives -44112', async () => {
+        const { client } = createMockHttp(() => jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 200));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        const payload = await request.get<{ errorCode: number; msg?: string }>(request.buildOrgPath('/sites'));
+        expect(() => request.ensureSuccess(payload)).toThrow(/Static API Keys require Omada Controller 6.4\+/);
+        expect(() => request.ensureSuccess(payload)).toThrow(/Verify the key is valid/);
     });
 });
 

@@ -27,14 +27,22 @@ v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now e
 
 Every tool accepts optional `site` (name or ID) and, where useful, `detail: "summary" \| "full"`. If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted.
 
+## Compatibility
+
+- **Omada Controller 6.3+** is required for OAuth2 Client Credentials.
+- **Omada Controller 6.4+** is required for Static API Keys (`OMADA_API_KEY=AK-...`). On 6.3 controllers an API key typically fails with error `-44112`.
+- Some endpoints are version-dependent. For example, gateway `speed-test-result` is unavailable on 6.3 and is reported as a structured warning instead of a raw error payload.
+
+See [docs/known-behaviors.md](docs/known-behaviors.md) for controller-version notes.
+
 ## Authentication
 
 Two Omada Open API modes are supported:
 
 1. **Static API Key** (recommended on Omada Controller 6.4+): set `OMADA_API_KEY=AK-...`
-2. **OAuth2 Client Credentials**: set `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`
+2. **OAuth2 Client Credentials**: set `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET` (supported on 6.3+)
 
-TLS verification is on by default. For a self-signed home controller, set `OMADA_CA_CERT_PATH` instead of disabling verification.
+TLS verification is on by default. For a self-signed home controller, set `OMADA_CA_CERT_PATH` instead of disabling verification. The custom CA PEM is appended to Node's built-in `tls.rootCertificates`, so public TLS certificates continue to verify.
 
 ### MSP-mode controllers
 

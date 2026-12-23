@@ -1,5 +1,6 @@
 import type { OmadaConnectionConfig } from '../config.js';
 import type { OmadaApiResponse, PaginatedResult } from '../types.js';
+import { formatHttpError, isExpectedUserError, looksLikeHtml, sanitizeEndpointPath, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
 
 import type { AuthManager } from './auth.js';
@@ -9,6 +10,7 @@ const RATE_LIMIT_ERROR_CODE = -7132;
 const AUTH_ERROR_CODES = new Set([-44106, -44111, -44112, -44113, -44114, -44116, -44211, -44212]);
 const MAX_RATE_LIMIT_RETRIES = 4;
 const DEFAULT_PAGE_SIZE = 100;
+const API_KEY_EXPIRED_CODE = -44112;
 
 export interface RequestOptions {
     params?: Record<string, string | number | boolean | undefined>;
@@ -56,11 +58,19 @@ export class RequestHandler {
 
     public ensureSuccess<T>(response: OmadaApiResponse<T>): T {
         if (response.errorCode !== 0) {
-            logger.error('Omada API error', {
-                errorCode: response.errorCode,
-                message: response.msg,
-            });
-            throw new Error(response.msg ?? 'Omada API request failed');
+            const message = this.formatApiError(response);
+            if (isExpectedUserError(message)) {
+                logger.debug('Omada API error', {
+                    errorCode: response.errorCode,
+                    message,
+                });
+            } else {
+                logger.error('Omada API error', {
+                    errorCode: response.errorCode,
+                    message,
+                });
+            }
+            throw new Error(message);
         }
 
         return (response.result ?? ({} as T)) as T;
@@ -87,29 +97,22 @@ export class RequestHandler {
             headers['api-version'] = options.apiVersion;
         }
 
-        logger.debug('Omada request', { method, path, apiVersion: options.apiVersion ?? null });
+        logger.debug('Omada request', { method, path: sanitizeEndpointPath(path), apiVersion: options.apiVersion ?? null });
 
         const response = await this.http.request(url, { method, headers });
-        let payload: unknown;
-        try {
-            payload = await response.json();
-        } catch {
-            payload = { errorCode: -1, msg: await response.text() };
-        }
-
-        const data = (payload ?? {}) as OmadaApiResponse<unknown>;
-        logger.debug('Omada response', { method, path, status: response.status, errorCode: data.errorCode });
+        const data = await this.parseResponse(response, path);
+        logger.debug('Omada response', { method, path: sanitizeEndpointPath(path), status: response.status, errorCode: data.errorCode });
 
         if (data.errorCode === RATE_LIMIT_ERROR_CODE && rateLimitAttempt < MAX_RATE_LIMIT_RETRIES) {
             const delayMs = 250 * 2 ** rateLimitAttempt;
-            logger.warn('Omada rate limit hit, backing off', { path, delayMs, attempt: rateLimitAttempt + 1 });
+            logger.warn('Omada rate limit hit, backing off', { path: sanitizeEndpointPath(path), delayMs, attempt: rateLimitAttempt + 1 });
             await sleep(delayMs);
             return await this.request<T>(method, path, options, retryAuth, rateLimitAttempt + 1);
         }
 
         if (retryAuth && this.config.authMode === 'client-credentials' && this.isAuthFailure(response.status, data)) {
             logger.warn('Omada authentication error, retrying with a fresh token', {
-                path,
+                path: sanitizeEndpointPath(path),
                 status: response.status,
                 errorCode: data.errorCode,
             });
@@ -118,10 +121,35 @@ export class RequestHandler {
         }
 
         if (!response.ok && typeof data.errorCode !== 'number') {
-            throw new Error(`Omada HTTP ${response.status} for ${path}`);
+            throw new Error(formatHttpError(response.status, path, data.msg));
+        }
+
+        if (typeof data.msg === 'string' && looksLikeHtml(data.msg)) {
+            data.msg = formatHttpError(response.status || 500, path, data.msg);
         }
 
         return data as T;
+    }
+
+    private async parseResponse(
+        response: { status: number; json(): Promise<unknown>; text(): Promise<string> },
+        path: string
+    ): Promise<OmadaApiResponse<unknown>> {
+        try {
+            const payload = await response.json();
+            return (payload ?? {}) as OmadaApiResponse<unknown>;
+        } catch {
+            const body = await response.text();
+            return { errorCode: -1, msg: formatHttpError(response.status, path, body) };
+        }
+    }
+
+    private formatApiError(response: OmadaApiResponse<unknown>): string {
+        const sanitized = sanitizeErrorText(response.msg, 'Omada API request failed');
+        if (this.config.authMode === 'api-key' && response.errorCode === API_KEY_EXPIRED_CODE) {
+            return `${sanitized}. Static API Keys require Omada Controller 6.4+. Verify the key is valid, or use OMADA_CLIENT_ID and OMADA_CLIENT_SECRET on 6.3 controllers.`;
+        }
+        return sanitized;
     }
 
     private isAuthFailure(status: number, data: OmadaApiResponse<unknown>): boolean {
