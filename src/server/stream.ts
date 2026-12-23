@@ -150,8 +150,8 @@ export async function handleStreamRequest(
     if (!state) {
         const client = new OmadaClient(toConnectionConfig(config));
         state = createStreamTransport(client, config, sessions);
-        await connectSession(state);
     }
+    await connectSession(state);
 
     if (headerSessionId) {
         sessions.touch(headerSessionId);

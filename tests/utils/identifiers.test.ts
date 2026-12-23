@@ -25,6 +25,12 @@ describe('identifiers', () => {
         expect(pickBestMatch('Living AP', items).match?.mac).toBe('AA-BB-CC-DD-EE-01');
         expect(pickBestMatch('AP', items).matches).toHaveLength(2);
         expect(
+            pickBestMatch('Office AP', [
+                { name: 'Office AP', mac: 'AA-BB-CC-DD-EE-02', ip: '192.168.1.3' },
+                { name: 'Office AP Backup', mac: 'AA-BB-CC-DD-EE-03', ip: '192.168.1.4' },
+            ]).match?.mac
+        ).toBe('AA-BB-CC-DD-EE-02');
+        expect(
             pickBestMatch('dup', [
                 { name: 'dup', mac: 'AA-BB-CC-DD-EE-01' },
                 { name: 'dup', mac: 'AA-BB-CC-DD-EE-02' },

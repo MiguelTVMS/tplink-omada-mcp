@@ -106,14 +106,28 @@ describe('additional client and request coverage', () => {
             if (url.includes('/sites?')) {
                 return jsonResponse(omadaOk({ totalRows: 1, data: [{ siteId: 's1', name: 'Home' }] }));
             }
-            if (url.includes('ssids')) {
-                return jsonResponse(omadaOk({ totalRows: 1, data: [{ name: 'IoT', band: 'x', security: 99 }] }));
+            if (url.includes('/wireless-network/wlans') && !url.includes('/ssids')) {
+                return jsonResponse(omadaOk([{ id: 'wlan-1', name: 'Default' }]));
+            }
+            if (url.includes('/ssids')) {
+                return jsonResponse(
+                    omadaOk({
+                        totalRows: 2,
+                        data: [
+                            { name: 'IoT', band: 'x', security: 99 },
+                            { name: 'Lab', band: 2, security: 5 },
+                        ],
+                    })
+                );
             }
             return jsonResponse(omadaOk({}));
         });
         const omada = new OmadaClient(config, client);
         const site = await omada.resolveSite();
         const wifi = await omada.getWifi(site, 'summary');
-        expect(wifi.ssids).toEqual([expect.objectContaining({ bands: [], security: 'unknown' })]);
+        expect(wifi.ssids).toEqual([
+            expect.objectContaining({ bands: [], security: 'unknown' }),
+            expect.objectContaining({ bands: ['5GHz'], security: 'ppsk-with-radius' }),
+        ]);
     });
 });

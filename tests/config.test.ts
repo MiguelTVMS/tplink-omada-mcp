@@ -99,4 +99,43 @@ describe('loadConfigFromEnv', () => {
             })
         ).toThrow(/CA_CERT_PATH/);
     });
+
+    it('treats empty env strings as unset and names the offending variable', () => {
+        expect(() =>
+            loadConfigFromEnv({
+                OMADA_BASE_URL: 'https://omada.example.com',
+                OMADA_OMADAC_ID: 'omada-1',
+                OMADA_CLIENT_ID: '',
+                OMADA_CLIENT_SECRET: 'secret',
+            })
+        ).toThrow(/OMADA_CLIENT_ID|OMADA_API_KEY/);
+
+        expect(() =>
+            loadConfigFromEnv({
+                OMADA_BASE_URL: '   ',
+                OMADA_OMADAC_ID: 'omada-1',
+                OMADA_CLIENT_ID: 'id',
+                OMADA_CLIENT_SECRET: 'secret',
+            })
+        ).toThrow(/OMADA_BASE_URL/);
+
+        expect(() =>
+            loadConfigFromEnv({
+                OMADA_BASE_URL: 'https://omada.example.com',
+                OMADA_OMADAC_ID: '',
+                OMADA_CLIENT_ID: 'id',
+                OMADA_CLIENT_SECRET: 'secret',
+            })
+        ).toThrow(/OMADA_OMADAC_ID/);
+
+        const config = loadConfigFromEnv({
+            ...baseEnv,
+            OMADA_SITE_ID: '  ',
+            OMADA_MSP_ID: '',
+            OMADA_TIMEOUT: '',
+        });
+        expect(config.siteId).toBeUndefined();
+        expect(config.mspId).toBeUndefined();
+        expect(config.requestTimeout).toBe(30_000);
+    });
 });

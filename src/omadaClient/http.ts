@@ -1,3 +1,5 @@
+import { rootCertificates } from 'node:tls';
+
 import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } from 'undici';
 
 import type { OmadaConnectionConfig } from '../config.js';
@@ -14,11 +16,18 @@ export interface HttpClient {
     request(url: string, init: RequestInit): Promise<HttpResponse>;
 }
 
+export function buildTlsCaOption(caCert?: string): string[] | undefined {
+    if (!caCert) {
+        return undefined;
+    }
+    return [caCert, ...rootCertificates];
+}
+
 export function createTlsDispatcher(config: Pick<OmadaConnectionConfig, 'strictSsl' | 'caCert'>): Agent {
     return new Agent({
         connect: {
             rejectUnauthorized: config.strictSsl,
-            ca: config.caCert,
+            ca: buildTlsCaOption(config.caCert),
         },
     });
 }

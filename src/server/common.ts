@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
+import { isExpectedUserError, looksLikeHtml, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
 
 export const READ_ONLY_ANNOTATIONS = {
@@ -30,7 +31,8 @@ export function toToolResult(value: unknown): CallToolResult {
 }
 
 export function toToolError(error: unknown): CallToolResult {
-    const message = error instanceof Error ? error.message : String(error);
+    const raw = error instanceof Error ? error.message : String(error);
+    const message = looksLikeHtml(raw) ? sanitizeErrorText(raw, 'Omada request failed') : raw;
     return {
         isError: true,
         content: [{ type: 'text', text: message }],
@@ -45,10 +47,19 @@ export function wrapToolHandler<Args>(name: string, handler: (args: Args) => Pro
             logger.info('Tool completed', { tool: name });
             return result;
         } catch (error) {
-            logger.error('Tool failed', {
-                tool: name,
-                error: error instanceof Error ? error.message : String(error),
-            });
+            const message = error instanceof Error ? error.message : String(error);
+            const safeMessage = looksLikeHtml(message) ? sanitizeErrorText(message, 'Omada request failed') : message;
+            if (isExpectedUserError(safeMessage)) {
+                logger.info('Tool failed', {
+                    tool: name,
+                    error: safeMessage,
+                });
+            } else {
+                logger.error('Tool failed', {
+                    tool: name,
+                    error: safeMessage,
+                });
+            }
             return toToolError(error);
         }
     };

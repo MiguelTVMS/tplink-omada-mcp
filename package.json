@@ -40,6 +40,9 @@
         "url": "git+https://github.com/MiguelTVMS/tplink-omada-mcp.git"
     },
     "homepage": "https://github.com/MiguelTVMS/tplink-omada-mcp#readme",
+    "allowScripts": {
+        "esbuild": true
+    },
     "bugs": {
         "url": "https://github.com/MiguelTVMS/tplink-omada-mcp/issues"
     },

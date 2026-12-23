@@ -8,6 +8,9 @@ describe('server common', () => {
         expect(toToolResult(['a']).structuredContent).toEqual({ result: ['a'] });
         expect(toToolError(new Error('fail')).isError).toBe(true);
         expect(toToolError('fail').content[0]).toMatchObject({ text: 'fail' });
+        expect(toToolError(new Error('<!doctype html><html><body>Not Found</body></html>')).content[0]).toMatchObject({
+            text: expect.not.stringMatching(/<html/i),
+        });
     });
 
     it('wraps handlers and creates a server', async () => {
@@ -21,6 +24,10 @@ describe('server common', () => {
             throw 'nope';
         });
         await expect(failingString({})).resolves.toMatchObject({ isError: true });
+        const missing = wrapToolHandler('demo', () => {
+            throw new Error('Device "nope" was not found on site Home.');
+        });
+        await expect(missing({})).resolves.toMatchObject({ isError: true });
         expect(createServer()).toBeDefined();
     });
 });

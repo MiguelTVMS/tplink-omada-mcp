@@ -1,5 +1,6 @@
 import type { OmadaConnectionConfig } from '../config.js';
-import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary } from '../types.js';
+import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
+import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac, pickBestMatch } from '../utils/identifiers.js';
 
 import { AuthManager } from './auth.js';
@@ -150,17 +151,24 @@ export class OmadaClient {
         return this.request.ensureSuccess(response);
     }
 
-    public async listDevices(site: ResolvedSite, searchKey?: string): Promise<DeviceSummary[]> {
-        const devices = await this.request.fetchPaginated<Record<string, unknown>>(
+    public async listDeviceRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
+        return await this.request.fetchPaginated<Record<string, unknown>>(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/devices`, site.omadacId),
             { params: searchKey ? { searchKey } : {} },
             1000
         );
-        return devices.map((device) => this.toDeviceSummary(device));
+    }
+
+    public async listDevices(site: ResolvedSite, searchKey?: string, detail: DetailLevel = 'summary'): Promise<Array<Record<string, unknown>>> {
+        const devices = await this.listDeviceRecords(site, searchKey);
+        if (detail === 'full') {
+            return devices;
+        }
+        return devices.map((device) => this.toDeviceListSummary(device));
     }
 
     public async resolveDevice(site: ResolvedSite, query: string): Promise<DeviceSummary> {
-        const devices = await this.listDevices(site, query);
+        const devices = (await this.listDeviceRecords(site, query)).map((device) => this.toDeviceSummary(device));
         const { match, matches } = pickBestMatch(query, devices);
         if (match) {
             return match;
@@ -192,28 +200,47 @@ export class OmadaClient {
         }
 
         const extras: Record<string, unknown> = { ...info };
+        const warnings: ToolWarning[] = [];
         if (type.includes('ap') || type === 'eap') {
             extras.radios = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/radios`, site.omadacId)
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/radios`, site.omadacId),
+                undefined,
+                undefined,
+                warnings,
+                'device.radios'
             );
             extras.uplink = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/wired-uplink`, site.omadacId)
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/wired-uplink`, site.omadacId),
+                undefined,
+                undefined,
+                warnings,
+                'device.uplink'
             );
+        }
+        if (warnings.length > 0) {
+            extras.warnings = warnings;
         }
         return extras;
     }
 
-    public async listClients(site: ResolvedSite, searchKey?: string): Promise<ClientSummary[]> {
-        const clients = await this.request.fetchPaginated<Record<string, unknown>>(
+    public async listClientRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
+        return await this.request.fetchPaginated<Record<string, unknown>>(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients`, site.omadacId),
             { params: searchKey ? { searchKey } : {} },
             1000
         );
-        return clients.map((client) => this.toClientSummary(client));
+    }
+
+    public async listClients(site: ResolvedSite, searchKey?: string, detail: DetailLevel = 'summary'): Promise<Array<Record<string, unknown>>> {
+        const clients = await this.listClientRecords(site, searchKey);
+        if (detail === 'full') {
+            return clients;
+        }
+        return clients.map((client) => this.toClientListSummary(client));
     }
 
     public async resolveClient(site: ResolvedSite, query: string): Promise<ClientSummary> {
-        const clients = await this.listClients(site, query);
+        const clients = (await this.listClientRecords(site, query)).map((client) => this.toClientSummary(client));
         const { match, matches } = pickBestMatch(query, clients);
         if (match) {
             return match;
@@ -238,6 +265,7 @@ export class OmadaClient {
 
         const end = Date.now();
         const start = end - 24 * 60 * 60 * 1000;
+        const warnings: ToolWarning[] = [];
         return {
             ...info,
             history: await this.safeGet(
@@ -245,46 +273,88 @@ export class OmadaClient {
                 {
                     page: 1,
                     pageSize: 20,
-                }
+                },
+                undefined,
+                warnings,
+                'client.history'
             ),
             connections: await this.safeGet(
                 this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients/${mac}/client-connection`, site.omadacId),
-                { start, end }
+                { start, end },
+                undefined,
+                warnings,
+                'client.connections'
             ),
+            ...(warnings.length > 0 ? { warnings } : {}),
         };
     }
 
     public async getWifi(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
-        const ssids = await this.request.fetchPaginated<Record<string, unknown>>(
-            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/wireless-network/ssids`, site.omadacId),
-            { apiVersion: 'v2' },
-            100
+        const groupsResponse = await this.request.get<OmadaApiResponse<Array<Record<string, unknown>> | { data?: Array<Record<string, unknown>> }>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/wireless-network/wlans`, site.omadacId)
         );
+        const groupsResult = this.request.ensureSuccess(groupsResponse);
+        const groups = Array.isArray(groupsResult) ? groupsResult : (groupsResult.data ?? []);
+        const ssids: Array<Record<string, unknown>> = [];
+        for (const group of groups) {
+            const wlanId = String(group.wlanId ?? group.id ?? '');
+            if (!wlanId) {
+                continue;
+            }
+            const groupSsids = await this.request.fetchPaginated<Record<string, unknown>>(
+                this.request.buildOrgPath(
+                    `/sites/${encodeURIComponent(site.siteId)}/wireless-network/wlans/${encodeURIComponent(wlanId)}/ssids`,
+                    site.omadacId
+                ),
+                {},
+                100
+            );
+            ssids.push(
+                ...groupSsids.map((ssid) => ({
+                    ...ssid,
+                    wlanId,
+                    wlanName: group.name,
+                }))
+            );
+        }
+
         const end = Math.floor(Date.now() / 1000);
         const start = end - 60 * 60;
+        const warnings: ToolWarning[] = [];
         const summary = await this.safeGet(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/wifi-summary`, site.omadacId),
             {
                 start,
                 end,
-            }
+            },
+            undefined,
+            warnings,
+            'wifi.summary'
         );
-        const channels = await this.safeGet(this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/channels`, site.omadacId));
+        const channels = await this.safeGet(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/channels`, site.omadacId),
+            undefined,
+            undefined,
+            warnings,
+            'wifi.channels'
+        );
 
         const compactSsids = ssids.map((ssid) => ({
             id: ssid.id ?? ssid.ssidId,
             name: ssid.name,
-            enabled: ssid.ssidEnable,
+            enabled: ssid.ssidEnable ?? ssid.description,
             bands: decodeBands(ssid.band),
             security: decodeSecurity(ssid.security),
             guest: ssid.guestNetEnable,
             vlanId: ssid.vlanEnable ? ssid.vlanId : undefined,
+            wlanId: ssid.wlanId,
+            wlanName: ssid.wlanName,
         }));
 
         if (detail === 'summary') {
-            return { ssids: compactSsids, summary, channels };
+            return { ssids: compactSsids, summary, channels, warnings };
         }
-        return { ssids, summary, channels };
+        return { ssids, summary, channels, warnings };
     }
 
     public async getNetwork(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
@@ -322,16 +392,25 @@ export class OmadaClient {
     }
 
     public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
-        const devices = await this.listDevices(site);
+        const devices = (await this.listDeviceRecords(site)).map((device) => this.toDeviceSummary(device));
         const gateways = devices.filter((device) => (device.type ?? '').toLowerCase().includes('gateway') || device.type === 'osg');
         const wan = [];
+        const warnings: ToolWarning[] = [];
         for (const gateway of gateways) {
             const mac = encodeURIComponent(formatMac(gateway.mac));
             const status = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/wan-status`, site.omadacId)
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/wan-status`, site.omadacId),
+                undefined,
+                undefined,
+                warnings,
+                'wan.status'
             );
             const speedTest = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId)
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId),
+                undefined,
+                undefined,
+                warnings,
+                'wan.speedTest'
             );
             wan.push({
                 gateway: { name: gateway.name, mac: gateway.mac, ip: gateway.ip },
@@ -343,7 +422,9 @@ export class OmadaClient {
         const ispLoad = await this.safeGet(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/gateway/isp/load`, site.omadacId),
             undefined,
-            'v2'
+            'v2',
+            warnings,
+            'wan.ispLoad'
         );
         const portForwards = await this.request.fetchPaginated<Record<string, unknown>>(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/nat/port-forwardings`, site.omadacId),
@@ -367,10 +448,11 @@ export class OmadaClient {
                     forwardPort: item.forwardPort ?? item.destPort,
                     enable: item.status ?? item.enable,
                 })),
+                warnings,
             };
         }
 
-        return { gateways: wan, ispLoad, portForwards };
+        return { gateways: wan, ispLoad, portForwards, warnings };
     }
 
     public async getEvents(
@@ -402,33 +484,25 @@ export class OmadaClient {
         }
 
         if (kind === 'events' || kind === 'all') {
-            if (options.module === 'Client') {
-                const clientEvents = await this.request.get<OmadaApiResponse<unknown>>(
-                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/clients`, site.omadacId),
-                    { params: { page, pageSize } }
+            const modules = options.module ? [options.module] : (['System', 'Device', 'Client'] as const);
+            const events = [];
+            for (const moduleName of modules) {
+                const pageResult = await this.request.get<OmadaApiResponse<unknown>>(
+                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/events`, site.omadacId),
+                    {
+                        apiVersion: moduleName === 'Client' ? undefined : 'v2',
+                        params: {
+                            page,
+                            pageSize,
+                            'filters.timeStart': start,
+                            'filters.timeEnd': end,
+                            'filters.module': moduleName,
+                        },
+                    }
                 );
-                result.events = this.request.ensureSuccess(clientEvents);
-            } else {
-                const modules = options.module ? [options.module] : (['System', 'Device'] as const);
-                const events = [];
-                for (const moduleName of modules) {
-                    const pageResult = await this.request.get<OmadaApiResponse<unknown>>(
-                        this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/events`, site.omadacId),
-                        {
-                            apiVersion: 'v2',
-                            params: {
-                                page,
-                                pageSize,
-                                'filters.timeStart': start,
-                                'filters.timeEnd': end,
-                                'filters.module': moduleName,
-                            },
-                        }
-                    );
-                    events.push({ module: moduleName, ...(this.request.ensureSuccess(pageResult) as Record<string, unknown>) });
-                }
-                result.events = events;
+                events.push({ module: moduleName, ...(this.request.ensureSuccess(pageResult) as Record<string, unknown>) });
             }
+            result.events = events;
         }
 
         return result;
@@ -438,11 +512,18 @@ export class OmadaClient {
         try {
             const device = await this.resolveDevice(site, query);
             const detail = await this.getDeviceDetail(site, device, 'full');
+            const end = Math.floor(Date.now() / 1000);
+            const start = end - 24 * 60 * 60;
+            const warnings: ToolWarning[] = Array.isArray(detail.warnings) ? (detail.warnings as ToolWarning[]) : [];
             const timeline = await this.safeGet(
                 this.request.buildOrgPath(
                     `/sites/${encodeURIComponent(site.siteId)}/devices/${encodeURIComponent(formatMac(device.mac))}/timeline`,
                     site.omadacId
-                )
+                ),
+                { start, end },
+                undefined,
+                warnings,
+                'device.timeline'
             );
             const events = await this.getEvents(site, { kind: 'all', module: 'Device', hours: 24, pageSize: 10 });
             return {
@@ -451,6 +532,7 @@ export class OmadaClient {
                 detail,
                 timeline,
                 recent: events,
+                warnings,
             };
         } catch (deviceError) {
             try {
@@ -458,18 +540,23 @@ export class OmadaClient {
                 const detail = await this.getClientDetail(site, client, 'full');
                 const end = Date.now();
                 const start = end - 24 * 60 * 60 * 1000;
+                const warnings: ToolWarning[] = Array.isArray(detail.warnings) ? (detail.warnings as ToolWarning[]) : [];
                 const timeline = await this.safeGet(
                     this.request.buildOrgPath(
                         `/sites/${encodeURIComponent(site.siteId)}/clients/${encodeURIComponent(formatMac(client.mac))}/client-timeline`,
                         site.omadacId
                     ),
-                    { start, end, type: 0 }
+                    { start, end, type: 0 },
+                    undefined,
+                    warnings,
+                    'client.timeline'
                 );
                 return {
                     kind: 'client',
                     client,
                     detail,
                     timeline,
+                    warnings,
                 };
             } catch {
                 throw deviceError instanceof Error ? deviceError : new Error(String(deviceError));
@@ -537,6 +624,19 @@ export class OmadaClient {
         };
     }
 
+    private toDeviceListSummary(device: Record<string, unknown>): Record<string, unknown> {
+        const summary = this.toDeviceSummary(device);
+        return {
+            name: summary.name,
+            mac: summary.mac,
+            type: summary.type,
+            model: summary.model,
+            status: summary.status,
+            ip: summary.ip,
+            uptime: summary.uptime,
+        };
+    }
+
     private toClientSummary(client: Record<string, unknown>): ClientSummary {
         return {
             mac: String(client.mac ?? ''),
@@ -553,6 +653,19 @@ export class OmadaClient {
             gatewayName: optionalString(client.gatewayName),
             active: typeof client.active === 'boolean' ? client.active : undefined,
             lastSeen: optionalNumber(client.lastSeen),
+        };
+    }
+
+    private toClientListSummary(client: Record<string, unknown>): Record<string, unknown> {
+        const summary = this.toClientSummary(client);
+        return {
+            name: summary.name ?? summary.hostName,
+            mac: summary.mac,
+            ip: summary.ip,
+            wireless: summary.wireless,
+            ssid: summary.ssid,
+            rssi: summary.rssi,
+            signal: summary.rssi,
         };
     }
 
@@ -592,15 +705,29 @@ export class OmadaClient {
         };
     }
 
-    private async safeGet(path: string, params?: Record<string, string | number | boolean | undefined>, apiVersion?: string): Promise<unknown> {
+    private async safeGet(
+        path: string,
+        params?: Record<string, string | number | boolean | undefined>,
+        apiVersion?: string,
+        warnings?: ToolWarning[],
+        source = 'optional'
+    ): Promise<unknown> {
         try {
             const response = await this.request.get<OmadaApiResponse<unknown>>(path, { params, apiVersion });
             if (response.errorCode !== 0) {
-                return { error: response.msg ?? 'request failed', errorCode: response.errorCode };
+                warnings?.push({
+                    source,
+                    message: sanitizeErrorText(response.msg, `Optional request failed with errorCode ${response.errorCode}`),
+                });
+                return null;
             }
             return response.result ?? null;
         } catch (error) {
-            return { error: error instanceof Error ? error.message : String(error) };
+            warnings?.push({
+                source,
+                message: sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed'),
+            });
+            return null;
         }
     }
 }

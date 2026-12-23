@@ -4,34 +4,60 @@ import { z } from 'zod';
 
 import { isValidBindAddress, isValidOrigin } from './utils/config-validations.js';
 
-const booleanStringSchema = (defaultValue: boolean) =>
-    z
-        .enum(['true', 'false'])
-        .optional()
-        .transform((value) => {
-            if (value === undefined) {
-                return defaultValue;
-            }
-            return value === 'true';
-        });
+function emptyToUndefined(value: unknown): unknown {
+    if (typeof value !== 'string') {
+        return value;
+    }
+    const trimmed = value.trim();
+    return trimmed.length === 0 ? undefined : trimmed;
+}
 
-const numericStringSchema = z
-    .string()
-    .optional()
-    .transform((value) => (value ? Number.parseInt(value, 10) : undefined))
-    .pipe(z.number().int().positive().optional());
-
-const listStringSchema = z
-    .string()
-    .optional()
-    .transform((value) =>
-        value
-            ? value
-                  .split(',')
-                  .map((item) => item.trim())
-                  .filter(Boolean)
-            : undefined
+const optionalEnvString = (name: string) =>
+    z.preprocess(
+        emptyToUndefined,
+        z
+            .string({ error: `${name} must be a string` })
+            .min(1, `${name} must not be empty`)
+            .optional()
     );
+
+const booleanStringSchema = (defaultValue: boolean) =>
+    z.preprocess(
+        emptyToUndefined,
+        z
+            .enum(['true', 'false'])
+            .optional()
+            .transform((value) => {
+                if (value === undefined) {
+                    return defaultValue;
+                }
+                return value === 'true';
+            })
+    );
+
+const numericStringSchema = z.preprocess(
+    emptyToUndefined,
+    z
+        .string()
+        .optional()
+        .transform((value) => (value ? Number.parseInt(value, 10) : undefined))
+        .pipe(z.number().int().positive().optional())
+);
+
+const listStringSchema = z.preprocess(
+    emptyToUndefined,
+    z
+        .string()
+        .optional()
+        .transform((value) =>
+            value
+                ? value
+                      .split(',')
+                      .map((item) => item.trim())
+                      .filter(Boolean)
+                : undefined
+        )
+);
 
 export type AuthMode = 'api-key' | 'client-credentials';
 
@@ -69,27 +95,27 @@ export interface EnvironmentConfig extends OmadaConnectionConfig {
 
 const envSchema = z
     .object({
-        baseUrl: z.url({ message: 'OMADA_BASE_URL must be a valid URL' }),
-        omadacId: z.string().min(1, 'OMADA_OMADAC_ID must not be empty'),
-        mspId: z.string().min(1).optional(),
-        siteId: z.string().min(1).optional(),
-        apiKey: z.string().min(1).optional(),
-        clientId: z.string().min(1).optional(),
-        clientSecret: z.string().min(1).optional(),
+        baseUrl: z.preprocess(emptyToUndefined, z.url({ error: 'OMADA_BASE_URL must be a valid URL' })),
+        omadacId: z.preprocess(emptyToUndefined, z.string({ error: 'OMADA_OMADAC_ID is required' }).min(1, 'OMADA_OMADAC_ID must not be empty')),
+        mspId: optionalEnvString('OMADA_MSP_ID'),
+        siteId: optionalEnvString('OMADA_SITE_ID'),
+        apiKey: optionalEnvString('OMADA_API_KEY'),
+        clientId: optionalEnvString('OMADA_CLIENT_ID'),
+        clientSecret: optionalEnvString('OMADA_CLIENT_SECRET'),
         strictSsl: booleanStringSchema(true),
-        caCertPath: z.string().min(1).optional(),
+        caCertPath: optionalEnvString('OMADA_CA_CERT_PATH'),
         requestTimeout: numericStringSchema,
-        logLevel: z.enum(['debug', 'info', 'warn', 'error', 'silent']).optional().default('info'),
-        logFormat: z.enum(['plain', 'json', 'gcp-json']).optional().default('plain'),
+        logLevel: z.preprocess(emptyToUndefined, z.enum(['debug', 'info', 'warn', 'error', 'silent']).optional().default('info')),
+        logFormat: z.preprocess(emptyToUndefined, z.enum(['plain', 'json', 'gcp-json']).optional().default('plain')),
         useHttp: booleanStringSchema(false),
         httpPort: numericStringSchema,
-        httpBindAddr: z.string().optional(),
-        httpPath: z.string().optional(),
+        httpBindAddr: optionalEnvString('MCP_HTTP_BIND_ADDR'),
+        httpPath: optionalEnvString('MCP_HTTP_PATH'),
         httpEnableHealthcheck: booleanStringSchema(true),
-        httpHealthcheckPath: z.string().optional(),
+        httpHealthcheckPath: optionalEnvString('MCP_HTTP_HEALTHCHECK_PATH'),
         httpAllowCors: booleanStringSchema(false),
         httpAllowedOrigins: listStringSchema,
-        httpAuthToken: z.string().min(1).optional(),
+        httpAuthToken: optionalEnvString('MCP_HTTP_AUTH_TOKEN'),
         httpMaxSessions: numericStringSchema,
         httpSessionIdleTimeoutMs: numericStringSchema,
     })
@@ -150,6 +176,41 @@ const envSchema = z
         }
     });
 
+const ENV_FIELD_NAMES: Record<string, string> = {
+    baseUrl: 'OMADA_BASE_URL',
+    omadacId: 'OMADA_OMADAC_ID',
+    mspId: 'OMADA_MSP_ID',
+    siteId: 'OMADA_SITE_ID',
+    apiKey: 'OMADA_API_KEY',
+    clientId: 'OMADA_CLIENT_ID',
+    clientSecret: 'OMADA_CLIENT_SECRET',
+    strictSsl: 'OMADA_STRICT_SSL',
+    caCertPath: 'OMADA_CA_CERT_PATH',
+    requestTimeout: 'OMADA_TIMEOUT',
+    logLevel: 'MCP_SERVER_LOG_LEVEL',
+    logFormat: 'MCP_SERVER_LOG_FORMAT',
+    useHttp: 'MCP_SERVER_USE_HTTP',
+    httpPort: 'MCP_HTTP_PORT',
+    httpBindAddr: 'MCP_HTTP_BIND_ADDR',
+    httpPath: 'MCP_HTTP_PATH',
+    httpEnableHealthcheck: 'MCP_HTTP_ENABLE_HEALTHCHECK',
+    httpHealthcheckPath: 'MCP_HTTP_HEALTHCHECK_PATH',
+    httpAllowCors: 'MCP_HTTP_ALLOW_CORS',
+    httpAllowedOrigins: 'MCP_HTTP_ALLOWED_ORIGINS',
+    httpAuthToken: 'MCP_HTTP_AUTH_TOKEN',
+    httpMaxSessions: 'MCP_HTTP_MAX_SESSIONS',
+    httpSessionIdleTimeoutMs: 'MCP_HTTP_SESSION_IDLE_TIMEOUT_MS',
+};
+
+function formatConfigIssue(issue: { message: string; path: PropertyKey[] }): string {
+    const field = typeof issue.path[0] === 'string' ? issue.path[0] : undefined;
+    const envName = field ? ENV_FIELD_NAMES[field] : undefined;
+    if (envName && !issue.message.includes(envName)) {
+        return `${envName}: ${issue.message}`;
+    }
+    return issue.message;
+}
+
 function readCaCert(path: string | undefined): string | undefined {
     if (!path) {
         return undefined;
@@ -185,7 +246,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
     });
 
     if (!parsed.success) {
-        const messages = parsed.error.issues.map((issue) => issue.message);
+        const messages = parsed.error.issues.map((issue) => formatConfigIssue(issue));
         throw new Error(`Invalid environment configuration:\n${messages.join('\n')}`);
     }
 

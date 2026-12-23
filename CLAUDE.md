@@ -27,7 +27,7 @@ Reference `.env.example`. Primary variables:
 - `OMADA_CLIENT_ID` / `OMADA_CLIENT_SECRET` — required when no API key is set
 - `OMADA_SITE_ID` (optional)
 - `OMADA_STRICT_SSL` (default: `true`)
-- `OMADA_CA_CERT_PATH` (optional) — custom CA for self-signed controllers
+- `OMADA_CA_CERT_PATH` (optional) — custom CA for self-signed controllers; appended to Node `tls.rootCertificates`
 - `OMADA_TIMEOUT` (default: `30000`)
 
 ### MCP Server Configuration
@@ -57,7 +57,7 @@ Reference `.env.example`. Primary variables:
 
 - Use Vitest. All tests must be 100% offline with mocked HTTP.
 - **Never contact `omada.miguel.ms` or any live Omada controller or home network device.**
-- Run `npm run test:coverage`. Thresholds are 90% lines/statements/functions and 80% branches, including HTTP transport, auth, and request layers.
+- Run `npm run test:coverage`. Thresholds are 90% lines/statements/functions/branches, including HTTP transport, auth, and request layers.
 - Coverage exclusions for `omadaClient/index.ts`, `server/http.ts`, `server/stream.ts`, and `omadaClient/request.ts` are not allowed.
 
 ## API Validation Before Implementation (MANDATORY)

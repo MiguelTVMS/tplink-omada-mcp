@@ -56,7 +56,7 @@ jobs:
               run: |
                   node -e "
                     const s = require('./coverage/coverage-summary.json').total;
-                    const min = { lines: 90, statements: 90, functions: 90, branches: 80 };
+                    const min = { lines: 90, statements: 90, functions: 90, branches: 90 };
                     let failed = false;
                     const rows = [];
                     for (const [k, threshold] of Object.entries(min)) {

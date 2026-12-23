@@ -61,3 +61,8 @@ export interface ClientSummary {
 }
 
 export type DetailLevel = 'summary' | 'full';
+
+export interface ToolWarning {
+    source: string;
+    message: string;
+}
