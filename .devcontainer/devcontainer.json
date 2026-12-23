@@ -9,7 +9,7 @@
     },
     "remoteUser": "node",
     "updateRemoteUserUID": true,
-    "forwardPorts": [8043, 8088, 3000],
+    "forwardPorts": [3000],
     "postCreateCommand": "npm install -g npm && npm install",
     "customizations": {
         "vscode": {
@@ -42,7 +42,7 @@
                     "editor.defaultFormatter": "biomejs.biome"
                 }
             },
-            "extensions": ["42Crunch.vscode-openapi", "biomejs.biome", "ardisaurus.gitflow-actions-sidebar"]
+            "extensions": ["biomejs.biome", "ardisaurus.gitflow-actions-sidebar"]
         }
     }
 }

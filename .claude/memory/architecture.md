@@ -25,7 +25,9 @@ src/
     http.ts
     stream.ts
     sessions.ts   # max sessions + idle TTL eviction
-  tools/index.ts  # ~10 read-only intent tools
+  tools/index.ts  # 12 read-only intent tools
+  tools/catalog.ts
+  tools/toolsets.ts
   utils/
     config-validations.ts
     identifiers.ts
