@@ -1,1442 +1,616 @@
-import https from 'node:https';
-
-import axios, { type AxiosInstance, type AxiosRequestConfig } from 'axios';
-
 import type { OmadaConnectionConfig } from '../config.js';
-import type {
-    ActiveClientInfo,
-    ClientActivity,
-    ClientPastConnection,
-    ClientRateLimitSetting,
-    CustomHeaders,
-    GetClientActivityOptions,
-    GetDeviceStatsOptions,
-    GetThreatListOptions,
-    ListClientsPastConnectionsOptions,
-    OmadaClientInfo,
-    OmadaDeviceInfo,
-    OmadaDeviceStats,
-    OmadaSiteSummary,
-    OswStackDetail,
-    PaginatedResult,
-    RateLimitProfile,
-    ThreatInfo,
-} from '../types/index.js';
+import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary } from '../types.js';
+import { formatMac, pickBestMatch } from '../utils/identifiers.js';
 
-import { AccountOperations } from './account.js';
 import { AuthManager } from './auth.js';
-import { ClientOperations } from './client.js';
-import { ControllerOperations } from './controller.js';
-import { DeviceOperations } from './device.js';
-import { InsightOperations, type SiteThreatListOptions } from './insight.js';
-import { LogOperations, type LogQueryOptions } from './log.js';
-import { MaintenanceOperations } from './maintenance.js';
-import { MonitorOperations } from './monitor.js';
-import { NetworkOperations } from './network.js';
+import { createHttpClient, type HttpClient } from './http.js';
 import { RequestHandler } from './request.js';
-import { ScheduleOperations } from './schedules.js';
-import { SecurityOperations } from './security.js';
-import { SiteOperations } from './site.js';
 
-export type { LogQueryOptions, SiteThreatListOptions };
+const MSP_FORBIDDEN_CODES = new Set([-1005, -1007]);
 
-export type OmadaClientOptions = OmadaConnectionConfig;
+export interface ResolvedSite {
+    siteId: string;
+    name: string;
+    omadacId: string;
+    customerId?: string;
+    customerName?: string;
+}
 
-/**
- * Main client for interacting with the TP-Link Omada API.
- * Organized by API tag with dedicated operation classes for each domain.
- */
 export class OmadaClient {
-    private readonly http: AxiosInstance;
-
-    private readonly auth: AuthManager;
-
     private readonly request: RequestHandler;
+    private mspMode = false;
+    private cachedSites?: SiteSummary[];
 
-    private readonly siteOps: SiteOperations;
+    constructor(
+        private readonly config: OmadaConnectionConfig,
+        http: HttpClient = createHttpClient(config)
+    ) {
+        const auth = new AuthManager(http, config);
+        this.request = new RequestHandler(http, auth, config);
+        this.mspMode = Boolean(config.mspId);
+    }
 
-    private readonly deviceOps: DeviceOperations;
+    public isMspMode(): boolean {
+        return this.mspMode;
+    }
 
-    private readonly clientOps: ClientOperations;
-
-    private readonly securityOps: SecurityOperations;
-
-    private readonly networkOps: NetworkOperations;
-
-    private readonly monitorOps: MonitorOperations;
-
-    private readonly insightOps: InsightOperations;
-
-    private readonly logOps: LogOperations;
-
-    private readonly controllerOps: ControllerOperations;
-
-    private readonly maintenanceOps: MaintenanceOperations;
-
-    private readonly accountOps: AccountOperations;
-
-    private readonly scheduleOps: ScheduleOperations;
-
-    private readonly omadacId: string;
-
-    constructor(options: OmadaClientOptions) {
-        this.omadacId = options.omadacId;
-
-        const axiosOptions: AxiosRequestConfig = {
-            baseURL: options.baseUrl,
-            httpsAgent: new https.Agent({ rejectUnauthorized: options.strictSsl }),
-            headers: {
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-            },
-        };
-
-        if (options.requestTimeout) {
-            axiosOptions.timeout = options.requestTimeout;
+    public async listSites(): Promise<SiteSummary[]> {
+        if (this.cachedSites) {
+            return this.cachedSites;
         }
 
-        this.http = axios.create(axiosOptions);
-
-        // Initialize operation modules
-        this.auth = new AuthManager(this.http, options.clientId, options.clientSecret, options.omadacId);
-        this.request = new RequestHandler(this.http, this.auth);
-        this.siteOps = new SiteOperations(this.request, this.buildOmadaPath.bind(this), options.siteId);
-        this.deviceOps = new DeviceOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.clientOps = new ClientOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.securityOps = new SecurityOperations(this.request, this.buildOmadaPath.bind(this));
-        this.networkOps = new NetworkOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.monitorOps = new MonitorOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.insightOps = new InsightOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.logOps = new LogOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.controllerOps = new ControllerOperations(this.request, this.buildOmadaPath.bind(this));
-        this.maintenanceOps = new MaintenanceOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-        this.accountOps = new AccountOperations(this.request, this.buildOmadaPath.bind(this));
-        this.scheduleOps = new ScheduleOperations(this.request, this.siteOps, this.buildOmadaPath.bind(this));
-    }
-
-    // Site operations
-    public async listSites(customHeaders?: CustomHeaders): Promise<OmadaSiteSummary[]> {
-        return await this.siteOps.listSites(customHeaders);
-    }
-
-    // Device operations
-    public async listDevices(siteId?: string, customHeaders?: CustomHeaders): Promise<OmadaDeviceInfo[]> {
-        return await this.deviceOps.listDevices(siteId, customHeaders);
-    }
-
-    public async getDevice(identifier: string, siteId?: string, customHeaders?: CustomHeaders): Promise<OmadaDeviceInfo | undefined> {
-        return await this.deviceOps.getDevice(identifier, siteId, customHeaders);
-    }
-
-    public async getSwitchStackDetail(stackId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<OswStackDetail> {
-        return await this.deviceOps.getSwitchStackDetail(stackId, siteId, customHeaders);
-    }
-
-    public async searchDevices(searchKey: string, customHeaders?: CustomHeaders): Promise<OmadaDeviceInfo[]> {
-        return await this.deviceOps.searchDevices(searchKey, customHeaders);
-    }
-
-    public async listDevicesStats(options: GetDeviceStatsOptions, customHeaders?: CustomHeaders): Promise<OmadaDeviceStats> {
-        return await this.deviceOps.listDevicesStats(options, customHeaders);
-    }
-
-    // Client operations
-    public async listClients(siteId?: string, customHeaders?: CustomHeaders): Promise<OmadaClientInfo[]> {
-        return await this.clientOps.listClients(siteId, customHeaders);
-    }
-
-    public async getClient(identifier: string, siteId?: string, customHeaders?: CustomHeaders): Promise<OmadaClientInfo | undefined> {
-        return await this.clientOps.getClient(identifier, siteId, customHeaders);
-    }
-
-    public async listMostActiveClients(siteId?: string, customHeaders?: CustomHeaders): Promise<ActiveClientInfo[]> {
-        return await this.clientOps.listMostActiveClients(siteId, customHeaders);
-    }
-
-    public async listClientsActivity(options?: GetClientActivityOptions, customHeaders?: CustomHeaders): Promise<ClientActivity[]> {
-        return await this.clientOps.listClientsActivity(options, customHeaders);
-    }
-
-    public async listClientsPastConnections(
-        options: ListClientsPastConnectionsOptions,
-        customHeaders?: CustomHeaders
-    ): Promise<ClientPastConnection[]> {
-        return await this.clientOps.listClientsPastConnections(options, customHeaders);
-    }
-
-    // Rate limit operations
-    public async getRateLimitProfiles(siteId?: string, customHeaders?: CustomHeaders): Promise<RateLimitProfile[]> {
-        return await this.clientOps.getRateLimitProfiles(siteId, customHeaders);
-    }
-
-    public async setClientRateLimit(
-        clientMac: string,
-        downLimit: number,
-        upLimit: number,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<ClientRateLimitSetting> {
-        return await this.clientOps.setClientRateLimit(clientMac, downLimit, upLimit, siteId, customHeaders);
-    }
-
-    public async setClientRateLimitProfile(
-        clientMac: string,
-        profileId: string,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<ClientRateLimitSetting> {
-        return await this.clientOps.setClientRateLimitProfile(clientMac, profileId, siteId, customHeaders);
-    }
-
-    public async disableClientRateLimit(clientMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<ClientRateLimitSetting> {
-        return await this.clientOps.disableClientRateLimit(clientMac, siteId, customHeaders);
-    }
-
-    public async getClientDetail(clientMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.clientOps.getClientDetail(clientMac, siteId, customHeaders);
-    }
-
-    public async getGridKnownClients(
-        page: number,
-        pageSize: number,
-        options?: { sortLastSeen?: string; timeStart?: string; timeEnd?: string; guest?: string; searchKey?: string },
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.clientOps.getGridKnownClients(page, pageSize, options, siteId, customHeaders);
-    }
-
-    public async getGridClientHistory(
-        clientMac: string,
-        page: number,
-        pageSize: number,
-        searchKey?: string,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.clientOps.getGridClientHistory(clientMac, page, pageSize, searchKey, siteId, customHeaders);
-    }
-
-    public async getClientsDistribution(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.clientOps.getClientsDistribution(siteId, customHeaders);
-    }
-
-    public async getPastClientNum(start: number, end: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.clientOps.getPastClientNum(start, end, siteId, customHeaders);
-    }
-
-    // Security operations
-    public async getThreatList(options: GetThreatListOptions, customHeaders?: CustomHeaders): Promise<PaginatedResult<ThreatInfo>> {
-        return await this.securityOps.getThreatList(options, customHeaders);
-    }
-
-    // Network operations
-    public async getInternetInfo(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInternetInfo(siteId, customHeaders);
-    }
-
-    public async getPortForwardingStatus(
-        type: 'user' | 'upnp',
-        siteId?: string,
-        page = 1,
-        pageSize = 10,
-        customHeaders?: CustomHeaders
-    ): Promise<PaginatedResult<unknown>> {
-        return await this.networkOps.getPortForwardingStatus(type, siteId, page, pageSize, customHeaders);
-    }
-
-    public async getLanNetworkList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.getLanNetworkList(siteId, customHeaders);
-    }
-
-    public async getLanProfileList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.getLanProfileList(siteId, customHeaders);
-    }
-
-    public async getWlanGroupList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.getWlanGroupList(siteId, customHeaders);
-    }
-
-    public async getSsidList(wlanId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.getSsidList(wlanId, siteId, customHeaders);
-    }
-
-    public async getSsidDetail(wlanId: string, ssidId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSsidDetail(wlanId, ssidId, siteId, customHeaders);
-    }
-
-    public async getFirewallSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getFirewallSetting(siteId, customHeaders);
-    }
-
-    public async getSwitchDetail(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSwitchDetail(switchMac, siteId, customHeaders);
-    }
-
-    public async getGatewayDetail(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getGatewayDetail(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getGatewayWanStatus(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getGatewayWanStatus(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getGatewayLanStatus(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getGatewayLanStatus(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getGatewayPorts(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getGatewayPorts(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getApDetail(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApDetail(apMac, siteId, customHeaders);
-    }
-
-    public async getApRadios(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getApRadios(apMac, siteId, customHeaders);
-    }
-
-    public async getStackPorts(stackId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getStackPorts(stackId, siteId, customHeaders);
-    }
-
-    public async listPendingDevices(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.listPendingDevices(siteId, customHeaders);
-    }
-
-    // Device Management — Phase 1 Read Tools (issue #36)
-    public async getAllDeviceBySite(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getAllDeviceBySite(siteId, customHeaders);
-    }
-    public async getFirmwareInfo(deviceMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getFirmwareInfo(deviceMac, siteId, customHeaders);
-    }
-    public async getGridAutoCheckUpgrade(page: number, pageSize: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getGridAutoCheckUpgrade(page, pageSize, customHeaders);
-    }
-    public async listSwitchNetworks(
-        switchMac: string,
-        page: number,
-        pageSize: number,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.deviceOps.listSwitchNetworks(switchMac, page, pageSize, siteId, customHeaders);
-    }
-    public async getSwitchGeneralConfig(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSwitchGeneralConfig(switchMac, siteId, customHeaders);
-    }
-    public async getCableTestLogs(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getCableTestLogs(switchMac, siteId, customHeaders);
-    }
-    public async getCableTestFullResults(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getCableTestFullResults(switchMac, siteId, customHeaders);
-    }
-    public async getOswStackLagList(stackId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getOswStackLagList(stackId, siteId, customHeaders);
-    }
-    public async getStackNetworkList(
-        stackId: string,
-        page: number,
-        pageSize: number,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.deviceOps.getStackNetworkList(stackId, page, pageSize, siteId, customHeaders);
-    }
-    public async getApUplinkConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getApUplinkConfig(apMac, siteId, customHeaders);
-    }
-    public async getRadiosConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getRadiosConfig(apMac, siteId, customHeaders);
-    }
-    public async getApVlanConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApVlanConfig(apMac, siteId, customHeaders);
-    }
-    public async getMeshStatistics(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getMeshStatistics(apMac, siteId, customHeaders);
-    }
-    public async getRFScanResult(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getRFScanResult(apMac, siteId, customHeaders);
-    }
-    public async getSpeedTestResults(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSpeedTestResults(apMac, siteId, customHeaders);
-    }
-    public async getApSnmpConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApSnmpConfig(apMac, siteId, customHeaders);
-    }
-    public async getApLldpConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApLldpConfig(apMac, siteId, customHeaders);
-    }
-    public async getApGeneralConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApGeneralConfig(apMac, siteId, customHeaders);
-    }
-    public async getUplinkWiredDetail(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getUplinkWiredDetail(apMac, siteId, customHeaders);
-    }
-    public async getDownlinkWiredDevices(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.getDownlinkWiredDevices(apMac, siteId, customHeaders);
-    }
-
-    // Device Management — Phase 2 Read Tools (issue #73)
-
-    // devices-general
-    public async getFirmwareUpgradePlan(page: number, pageSize: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getFirmwareUpgradePlan(page, pageSize, customHeaders);
-    }
-    public async getUpgradeLogs(page: number, pageSize: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getUpgradeLogs(page, pageSize, customHeaders);
-    }
-    public async getDeviceTagList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getDeviceTagList(siteId, customHeaders);
-    }
-
-    // devices-ap
-    public async getApQosConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApQosConfig(apMac, siteId, customHeaders);
-    }
-    public async getApIpv6Config(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApIpv6Config(apMac, siteId, customHeaders);
-    }
-
-    // Device operations — Phase 2 additional
-
-    public async getSitesGatewaysGeneralConfig(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesGatewaysGeneralConfig(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getSitesGatewaysPin(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesGatewaysPin(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getSitesGatewaysSimCardUsed(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesGatewaysSimCardUsed(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getSitesHealthGatewaysWansDetails(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesHealthGatewaysWansDetails(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsIpSetting(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsIpSetting(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsChannelLimit(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsChannelLimit(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsAvailableChannel(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsAvailableChannel(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsLoadBalance(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsLoadBalance(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsOfdma(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsOfdma(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsPowerSaving(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsPowerSaving(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsTrunkSetting(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsTrunkSetting(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesApsBridge(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesApsBridge(apMac, siteId, customHeaders);
-    }
-
-    public async listSitesApsPorts(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.listSitesApsPorts(apMac, siteId, customHeaders);
-    }
-
-    public async getSitesSwitchesEs(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesSwitchesEs(switchMac, siteId, customHeaders);
-    }
-
-    public async getSitesSwitchesEsGeneralConfig(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesSwitchesEsGeneralConfig(switchMac, siteId, customHeaders);
-    }
-
-    public async listSitesCableTestSwitchesPorts(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.deviceOps.listSitesCableTestSwitchesPorts(switchMac, siteId, customHeaders);
-    }
-
-    public async listSitesCableTestSwitchesIncrementResults(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.listSitesCableTestSwitchesIncrementResults(switchMac, siteId, customHeaders);
-    }
-
-    public async getUpgradeOverviewCritical(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getUpgradeOverviewCritical(customHeaders);
-    }
-
-    public async getUpgradeOverviewTryBeta(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getUpgradeOverviewTryBeta(customHeaders);
-    }
-
-    public async listUpgradeFirmwares(page: number, pageSize: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.listUpgradeFirmwares(page, pageSize, customHeaders);
-    }
-
-    public async listUpgradeOverviewFirmwares(page: number, pageSize: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.listUpgradeOverviewFirmwares(page, pageSize, customHeaders);
-    }
-
-    public async listSitesStacks(siteId?: string, page?: number, pageSize?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.listSitesStacks(siteId, page, pageSize, customHeaders);
-    }
-
-    public async getSitesDeviceWhiteList(siteId?: string, page?: number, pageSize?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getSitesDeviceWhiteList(siteId, page, pageSize, customHeaders);
-    }
-
-    // Security operations (extended)
-    public async getTopThreats(customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.securityOps.getTopThreats(customHeaders);
-    }
-
-    public async getThreatSeverity(startTime: number, endTime: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getThreatSeverity(startTime, endTime, customHeaders);
-    }
-
-    // Global Controller settings (issue #41)
-    public async getControllerStatus(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getControllerStatus(customHeaders);
-    }
-
-    public async getGeneralSettings(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getGeneralSettings(customHeaders);
-    }
-
-    public async getRetention(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getRetention(customHeaders);
-    }
-
-    public async getClientActiveTimeout(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getClientActiveTimeout(customHeaders);
-    }
-
-    public async getRemoteLogging(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getRemoteLogging(customHeaders);
-    }
-
-    public async getRadiusServer(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getRadiusServer(customHeaders);
-    }
-
-    public async getLogging(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getLogging(customHeaders);
-    }
-
-    public async getUiInterface(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getUiInterface(customHeaders);
-    }
-
-    public async getDeviceAccessManagement(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getDeviceAccessManagement(customHeaders);
-    }
-
-    public async getWebhookForGlobal(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getWebhookForGlobal(customHeaders);
-    }
-
-    public async getWebhookLogsForGlobal(
-        page: number,
-        pageSize: number,
-        webhookId: string,
-        timeStart: number,
-        timeEnd: number,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.securityOps.getWebhookLogsForGlobal(page, pageSize, webhookId, timeStart, timeEnd, customHeaders);
-    }
-
-    public async getMailServerStatus(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.securityOps.getMailServerStatus(customHeaders);
-    }
-
-    // Network operations (extended)
-    public async getVpnSettings(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getVpnSettings(siteId, customHeaders);
-    }
-
-    public async listSiteToSiteVpns(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listSiteToSiteVpns(siteId, customHeaders);
-    }
-
-    public async listClientToSiteVpnServers(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listClientToSiteVpnServers(siteId, customHeaders);
-    }
-
-    // VPN tools (issue #39)
-    public async getSiteToSiteVpnInfo(vpnId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSiteToSiteVpnInfo(vpnId, siteId, customHeaders);
-    }
-
-    public async listWireguard(page: number, pageSize: number, searchKey?: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.listWireguard(page, pageSize, searchKey, siteId, customHeaders);
-    }
-
-    public async listWireguardPeers(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.listWireguardPeers(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getWireguardSummary(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWireguardSummary(siteId, customHeaders);
-    }
-
-    public async listClientToSiteVpnClients(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.listClientToSiteVpnClients(siteId, customHeaders);
-    }
-
-    public async getClientToSiteVpnServerInfo(vpnId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getClientToSiteVpnServerInfo(vpnId, siteId, customHeaders);
-    }
-
-    public async getSslVpnServerSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSslVpnServerSetting(siteId, customHeaders);
-    }
-
-    public async getGridIpsecFailover(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridIpsecFailover(page, pageSize, siteId, customHeaders);
-    }
-
-    // Profiles & Policies tools (issue #40)
-    public async listServiceType(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.listServiceType(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getServiceTypeSummary(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getServiceTypeSummary(siteId, customHeaders);
-    }
-
-    public async getGroupProfilesByType(groupType: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGroupProfilesByType(groupType, siteId, customHeaders);
-    }
-
-    public async getLdapProfileList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLdapProfileList(siteId, customHeaders);
-    }
-
-    public async getRadiusUserList(
-        page: number,
-        pageSize: number,
-        sortUsername?: string,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.networkOps.getRadiusUserList(page, pageSize, sortUsername, siteId, customHeaders);
-    }
-
-    public async getPPSKProfiles(type: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getPPSKProfiles(type, siteId, customHeaders);
-    }
-
-    public async listMdnsProfile(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.listMdnsProfile(siteId, customHeaders);
-    }
-
-    // --- network-wan (#74) ---
-
-    public async getIspBandScan(portUuid: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getIspBandScan(portUuid, siteId, customHeaders);
-    }
-
-    public async getDisableNatList(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDisableNatList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getLtePortConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLtePortConfig(siteId, customHeaders);
-    }
-
-    public async getWanPortDetail(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanPortDetail(siteId, customHeaders);
-    }
-
-    public async getWanIspProfile(portUuid: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanIspProfile(portUuid, siteId, customHeaders);
-    }
-
-    public async getWanQosConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanQosConfig(siteId, customHeaders);
-    }
-
-    public async getWanHealthDetail(gatewayMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.getSitesHealthGatewaysWansDetails(gatewayMac, siteId, customHeaders);
-    }
-
-    public async getWanUsageStats(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanUsageStats(siteId, customHeaders);
-    }
-
-    public async getWanNatConfig(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanNatConfig(page, pageSize, siteId, customHeaders);
-    }
-
-    // --- network-lan (#74) ---
-
-    public async getSwitchVlanInterface(switchMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSwitchVlanInterface(switchMac, siteId, customHeaders);
-    }
-
-    public async getLanDnsRules(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLanDnsRules(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getLanProfileEsUsage(profileId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLanProfileEsUsage(profileId, siteId, customHeaders);
-    }
-
-    public async getLanClientCount(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLanClientCount(siteId, customHeaders);
-    }
-
-    // --- network-routing (#74) ---
-
-    public async getOspfProcess(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOspfProcess(siteId, customHeaders);
-    }
-
-    public async getOspfInterface(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOspfInterface(siteId, customHeaders);
-    }
-
-    public async getVrrpConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getVrrpConfig(siteId, customHeaders);
-    }
-
-    public async getOspfNeighbors(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOspfNeighbors(siteId, customHeaders);
-    }
-
-    // --- network-services (#74) ---
-
-    public async getDnsCacheDataList(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDnsCacheDataList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getIptvSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getIptvSetting(siteId, customHeaders);
-    }
-
-    public async getNtpSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getNtpSetting(siteId, customHeaders);
-    }
-
-    public async listPortForwardingRules(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listPortForwardingRules(siteId, customHeaders);
-    }
-
-    public async getPortForwardingListPage(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getPortForwardingListPage(page, pageSize, siteId, customHeaders);
-    }
-
-    public async listOneToOneNatRules(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listOneToOneNatRules(siteId, customHeaders);
-    }
-
-    public async listOsgAcls(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listOsgAcls(siteId, customHeaders);
-    }
-
-    public async listEapAcls(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listEapAcls(siteId, customHeaders);
-    }
-
-    public async listOswAcls(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listOswAcls(siteId, customHeaders);
-    }
-
-    public async listStaticRoutes(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listStaticRoutes(siteId, customHeaders);
-    }
-
-    public async listPolicyRoutes(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listPolicyRoutes(siteId, customHeaders);
-    }
-
-    public async listRadiusProfiles(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listRadiusProfiles(siteId, customHeaders);
-    }
-
-    public async listGroupProfiles(groupType?: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listGroupProfiles(groupType, siteId, customHeaders);
-    }
-
-    public async getApplicationControlStatus(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getApplicationControlStatus(siteId, customHeaders);
-    }
-
-    public async getBandwidthControl(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getBandwidthControl(siteId, customHeaders);
-    }
-
-    public async getSshSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSshSetting(siteId, customHeaders);
-    }
-
-    public async getLedSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLedSetting(siteId, customHeaders);
-    }
-
-    public async listTimeRangeProfiles(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listTimeRangeProfiles(siteId, customHeaders);
-    }
-
-    public async listPortSchedules(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listPortSchedules(siteId, customHeaders);
-    }
-
-    public async listPoeSchedules(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listPoeSchedules(siteId, customHeaders);
-    }
-
-    public async getGatewayUrlFilters(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGatewayUrlFilters(siteId, customHeaders);
-    }
-
-    public async getEapUrlFilters(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getEapUrlFilters(siteId, customHeaders);
-    }
-
-    public async listAllSsids(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listAllSsids(siteId, customHeaders);
-    }
-
-    public async getWanLanStatus(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanLanStatus(siteId, customHeaders);
-    }
-
-    public async listBandwidthControlRules(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.networkOps.listBandwidthControlRules(siteId, customHeaders);
-    }
-
-    // LAN/Network config tools (issue #38)
-    public async getLanNetworkListV2(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLanNetworkListV2(page, pageSize, siteId, customHeaders);
-    }
-    public async getInterfaceLanNetwork(type?: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInterfaceLanNetwork(type, siteId, customHeaders);
-    }
-    public async getInterfaceLanNetworkV2(type?: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInterfaceLanNetworkV2(type, siteId, customHeaders);
-    }
-    public async getGridPolicyRouting(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridPolicyRouting(page, pageSize, siteId, customHeaders);
-    }
-    public async getGridStaticRouting(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridStaticRouting(page, pageSize, siteId, customHeaders);
-    }
-    public async getStaticRoutingInterfaceList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getStaticRoutingInterfaceList(siteId, customHeaders);
-    }
-    public async getGridOtoNats(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridOtoNats(page, pageSize, siteId, customHeaders);
-    }
-    public async getAlg(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAlg(siteId, customHeaders);
-    }
-    public async getUpnpSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getUpnpSetting(siteId, customHeaders);
-    }
-    public async getDdnsGrid(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDdnsGrid(page, pageSize, siteId, customHeaders);
-    }
-    public async getDhcpReservationGrid(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDhcpReservationGrid(page, pageSize, siteId, customHeaders);
-    }
-    public async getGridIpMacBinding(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridIpMacBinding(page, pageSize, siteId, customHeaders);
-    }
-    public async getIpMacBindingGeneralSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getIpMacBindingGeneralSetting(siteId, customHeaders);
-    }
-    public async getSnmpSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSnmpSetting(siteId, customHeaders);
-    }
-    public async getLldpSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getLldpSetting(siteId, customHeaders);
-    }
-    public async getRemoteLoggingSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getRemoteLoggingSetting(siteId, customHeaders);
-    }
-    public async getSessionLimit(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSessionLimit(siteId, customHeaders);
-    }
-    public async getGridSessionLimitRule(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridSessionLimitRule(page, pageSize, siteId, customHeaders);
-    }
-    public async getGridBandwidthCtrlRule(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridBandwidthCtrlRule(page, pageSize, siteId, customHeaders);
-    }
-    public async getAccessControl(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAccessControl(siteId, customHeaders);
-    }
-    public async getDnsCacheSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDnsCacheSetting(siteId, customHeaders);
-    }
-    public async getDnsProxy(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getDnsProxy(siteId, customHeaders);
-    }
-    public async getIgmp(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getIgmp(siteId, customHeaders);
-    }
-    public async getInternetLoadBalance(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInternetLoadBalance(siteId, customHeaders);
-    }
-    public async getWanPortsConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getWanPortsConfig(siteId, customHeaders);
-    }
-    public async getInternetBasicPortInfo(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInternetBasicPortInfo(siteId, customHeaders);
-    }
-    public async getInternet(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getInternet(siteId, customHeaders);
-    }
-    public async getGridVirtualWan(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridVirtualWan(page, pageSize, siteId, customHeaders);
-    }
-
-    // Wireless/SSID tools (issue #35)
-    public async getSsidsBySite(type: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSsidsBySite(type, siteId, customHeaders);
-    }
-
-    public async getRadioFrequencyPlanningConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getRadioFrequencyPlanningConfig(siteId, customHeaders);
-    }
-
-    public async getRadioFrequencyPlanningResult(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getRadioFrequencyPlanningResult(siteId, customHeaders);
-    }
-
-    public async getBandSteeringSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getBandSteeringSetting(siteId, customHeaders);
-    }
-
-    public async getBeaconControlSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getBeaconControlSetting(siteId, customHeaders);
-    }
-
-    public async getChannelLimitSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getChannelLimitSetting(siteId, customHeaders);
-    }
-
-    public async getMeshSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getMeshSetting(siteId, customHeaders);
-    }
-
-    public async getRoamingSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getRoamingSetting(siteId, customHeaders);
-    }
-
-    public async getOuiProfileList(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOuiProfileList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getMacAuthSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getMacAuthSetting(siteId, customHeaders);
-    }
-
-    public async getMacAuthSsids(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getMacAuthSsids(siteId, customHeaders);
-    }
-
-    public async getMacFilteringGeneralSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getMacFilteringGeneralSetting(siteId, customHeaders);
-    }
-
-    public async getGridAllowMacFiltering(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridAllowMacFiltering(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getGridDenyMacFiltering(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridDenyMacFiltering(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getSwitchDot1xSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getSwitchDot1xSetting(siteId, customHeaders);
-    }
-
-    public async getEapDot1xSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getEapDot1xSetting(siteId, customHeaders);
-    }
-
-    // Firewall / ACL / IPS / URL-filter tools (issue #37)
-    public async getAclConfigTypeSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAclConfigTypeSetting(siteId, customHeaders);
-    }
-
-    public async getOsgCustomAclList(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOsgCustomAclList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getOswAclList(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getOswAclList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getIpsConfig(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getIpsConfig(siteId, customHeaders);
-    }
-
-    public async getGridSignature(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridSignature(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getGridAllowList(
-        page: number,
-        pageSize: number,
-        searchKey?: string,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.networkOps.getGridAllowList(page, pageSize, searchKey, siteId, customHeaders);
-    }
-
-    public async getGridBlockList(
-        page: number,
-        pageSize: number,
-        searchKey?: string,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.networkOps.getGridBlockList(page, pageSize, searchKey, siteId, customHeaders);
-    }
-
-    public async getAttackDefenseSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAttackDefenseSetting(siteId, customHeaders);
-    }
-
-    public async getUrlFilterGeneral(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getUrlFilterGeneral(siteId, customHeaders);
-    }
-
-    public async getGridGatewayRule(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridGatewayRule(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getGridEapRule(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGridEapRule(page, pageSize, siteId, customHeaders);
-    }
-
-    // Monitor / dashboard operations
-    public async getDashboardWifiSummary(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getDashboardWifiSummary(siteId, customHeaders);
-    }
-
-    public async getDashboardSwitchSummary(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getDashboardSwitchSummary(siteId, customHeaders);
-    }
-
-    public async getTrafficDistribution(siteId?: string, start?: number, end?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getTrafficDistribution(siteId, start, end, customHeaders);
-    }
-
-    public async getRetryAndDroppedRate(siteId?: string, start?: number, end?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getRetryAndDroppedRate(siteId, start, end, customHeaders);
-    }
-
-    public async getDashboardTrafficActivities(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getDashboardTrafficActivities(siteId, customHeaders);
-    }
-
-    public async getDashboardPoEUsage(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getDashboardPoEUsage(siteId, customHeaders);
-    }
-
-    public async getDashboardTopCpuUsage(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.monitorOps.getDashboardTopCpuUsage(siteId, customHeaders);
-    }
-
-    public async getDashboardTopMemoryUsage(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.monitorOps.getDashboardTopMemoryUsage(siteId, customHeaders);
-    }
-
-    public async getDashboardMostActiveSwitches(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.monitorOps.getDashboardMostActiveSwitches(siteId, customHeaders);
-    }
-
-    public async getDashboardMostActiveEaps(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.monitorOps.getDashboardMostActiveEaps(siteId, customHeaders);
-    }
-
-    public async getDashboardOverview(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getDashboardOverview(siteId, customHeaders);
-    }
-
-    public async getChannels(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getChannels(siteId, customHeaders);
-    }
-
-    public async getIspLoad(siteId?: string, start?: number, end?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getIspLoad(siteId, start, end, customHeaders);
-    }
-
-    public async getInterference(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getInterference(siteId, customHeaders);
-    }
-
-    public async getGridDashboardTunnelStats(siteId?: string, type?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getGridDashboardTunnelStats(siteId, type, customHeaders);
-    }
-
-    public async getGridDashboardIpsecTunnelStats(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getGridDashboardIpsecTunnelStats(siteId, customHeaders);
-    }
-
-    public async getGridDashboardOpenVpnTunnelStats(siteId?: string, type?: number, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.monitorOps.getGridDashboardOpenVpnTunnelStats(siteId, type, customHeaders);
-    }
-
-    // Insight operations
-    public async listSiteThreatManagement(
-        options: SiteThreatListOptions,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<PaginatedResult<unknown>> {
-        return await this.insightOps.listSiteThreatManagement(options, siteId, customHeaders);
-    }
-
-    public async getWids(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.insightOps.getWids(siteId, customHeaders);
-    }
-
-    public async getWidsBlacklist(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.insightOps.getWidsBlacklist(siteId, customHeaders);
-    }
-
-    public async getRogueAps(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.insightOps.getRogueAps(siteId, customHeaders);
-    }
-
-    public async getVpnTunnelStats(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.insightOps.getVpnTunnelStats(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getIpsecVpnStats(page: number, pageSize: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.insightOps.getIpsecVpnStats(page, pageSize, siteId, customHeaders);
-    }
-
-    public async listInsightClients(
-        page: number,
-        pageSize: number,
-        siteId?: string,
-        customHeaders?: CustomHeaders
-    ): Promise<PaginatedResult<unknown>> {
-        return await this.insightOps.listInsightClients(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getRoutingTable(type: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown[]> {
-        return await this.insightOps.getRoutingTable(type, siteId, customHeaders);
-    }
-
-    public async getThreatDetail(threatId: string, time?: number, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.insightOps.getThreatDetail(threatId, time, siteId, customHeaders);
-    }
-
-    // Log operations
-    public async listSiteEvents(options: LogQueryOptions, siteId?: string, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listSiteEvents(options, siteId, customHeaders);
-    }
-
-    public async listSiteAlerts(options: LogQueryOptions, siteId?: string, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listSiteAlerts(options, siteId, customHeaders);
-    }
-
-    public async listSiteAuditLogs(options: LogQueryOptions, siteId?: string, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listSiteAuditLogs(options, siteId, customHeaders);
-    }
-
-    public async listGlobalEvents(options: LogQueryOptions, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listGlobalEvents(options, customHeaders);
-    }
-
-    public async listGlobalAlerts(options: LogQueryOptions, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listGlobalAlerts(options, customHeaders);
-    }
-
-    public async listGlobalAuditLogs(options: LogQueryOptions, customHeaders?: CustomHeaders): Promise<PaginatedResult<unknown>> {
-        return await this.logOps.listGlobalAuditLogs(options, customHeaders);
-    }
-
-    // Logs, Events & Alerts tools (issue #42)
-    public async getLogSettingForSite(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getLogSettingForSite(siteId, customHeaders);
-    }
-
-    public async getLogSettingForSiteV2(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getLogSettingForSiteV2(siteId, customHeaders);
-    }
-
-    public async getAuditLogSettingForSite(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getAuditLogSettingForSite(siteId, customHeaders);
-    }
-
-    public async getLogSettingForGlobal(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getLogSettingForGlobal(customHeaders);
-    }
-
-    public async getLogSettingForGlobalV2(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getLogSettingForGlobalV2(customHeaders);
-    }
-
-    public async getAuditLogSettingForGlobal(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.logOps.getAuditLogSettingForGlobal(customHeaders);
-    }
-
-    public async getAuditLogsForGlobal(
-        page: number,
-        pageSize: number,
-        options?: {
-            sortTime?: string;
-            filterResult?: number;
-            filterLevel?: string;
-            filterAuditTypes?: string;
-            filterTimes?: string;
-            searchKey?: string;
-        },
-        customHeaders?: CustomHeaders
-    ): Promise<unknown> {
-        return await this.logOps.getAuditLogsForGlobal(page, pageSize, options, customHeaders);
-    }
-
-    // security-vpn additions (#75)
-    public async getRadiusProxyConfig(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getRadiusProxyConfig(customHeaders);
-    }
-
-    public async getGatewayQosClassRules(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGatewayQosClassRules(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getBandwidthCtrlDetail(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getBandwidthCtrlDetail(siteId, customHeaders);
-    }
-
-    public async getAppControlRules(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAppControlRules(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getAppControlCategories(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getAppControlCategories(siteId, customHeaders);
-    }
-
-    public async getQosPolicy(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getQosPolicy(siteId, customHeaders);
-    }
-
-    public async getTrafficPriority(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getTrafficPriority(siteId, customHeaders);
-    }
-
-    public async getVpnUserList(page = 1, pageSize = 10, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getVpnUserList(page, pageSize, siteId, customHeaders);
-    }
-
-    public async getVpnUserDetail(vpnId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getVpnUserDetail(vpnId, siteId, customHeaders);
-    }
-
-    public async getGoogleLdapProfile(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getGoogleLdapProfile(siteId, customHeaders);
-    }
-
-    public async getPpskUserGroup(profileId: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getPpskUserGroup(profileId, siteId, customHeaders);
-    }
-
-    public async getUserRoleProfile(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getUserRoleProfile(customHeaders);
-    }
-
-    public async getPortalProfile(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getPortalProfile(siteId, customHeaders);
-    }
-
-    public async getMulticastRateLimit(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.networkOps.getMulticastRateLimit(siteId, customHeaders);
-    }
-
-    // Device — new AP tools (route through DeviceOperations wrappers for naming consistency)
-    public async getApLoadBalance(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApLoadBalance(apMac, siteId, customHeaders);
-    }
-
-    public async getApOfdmaConfig(apMac: string, siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.deviceOps.getApOfdmaConfig(apMac, siteId, customHeaders);
-    }
-
-    // Site detail and template operations
-    public async getSiteDetail(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteDetail(siteId, customHeaders);
-    }
-
-    public async getSiteUrl(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteUrl(siteId, customHeaders);
-    }
-
-    public async getSiteNtpStatus(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteNtpStatus(siteId, customHeaders);
-    }
-
-    public async getSiteSpecification(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteSpecification(siteId, customHeaders);
-    }
-
-    public async getSiteRememberSetting(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteRememberSetting(siteId, customHeaders);
-    }
-
-    public async getSiteDeviceAccount(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteDeviceAccount(siteId, customHeaders);
-    }
-
-    public async getSiteCapacity(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteCapacity(siteId, customHeaders);
-    }
-
-    public async getSiteTemplateList(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteTemplateList(customHeaders);
-    }
-
-    public async getSiteTemplateDetail(siteTemplateId: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteTemplateDetail(siteTemplateId, customHeaders);
-    }
-
-    public async getSiteTemplateConfig(siteTemplateId: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.siteOps.getSiteTemplateConfig(siteTemplateId, customHeaders);
-    }
-
-    // Controller operations
-    public async getDataRetention(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getDataRetention(customHeaders);
-    }
-
-    public async getControllerPort(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getControllerPort(customHeaders);
-    }
-
-    public async getPortalPort(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getPortalPort(customHeaders);
-    }
-
-    public async getCertificate(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getCertificate(customHeaders);
-    }
-
-    public async getExperienceImprovement(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getExperienceImprovement(customHeaders);
-    }
-
-    public async getGlobalDashboardOverview(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getGlobalDashboardOverview(customHeaders);
-    }
-
-    public async getClientHistoryDataEnable(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.controllerOps.getClientHistoryDataEnable(customHeaders);
-    }
-
-    // Maintenance operations
-    public async getBackupFileList(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.maintenanceOps.getBackupFileList(customHeaders);
-    }
-
-    public async getBackupResult(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.maintenanceOps.getBackupResult(customHeaders);
-    }
-
-    public async getRestoreResult(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.maintenanceOps.getRestoreResult(customHeaders);
-    }
-
-    public async getSiteBackupResult(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.maintenanceOps.getSiteBackupResult(siteId, customHeaders);
-    }
-
-    public async getSiteBackupFileList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.maintenanceOps.getSiteBackupFileList(siteId, customHeaders);
-    }
-
-    // Account operations
-    public async getAllCloudUsers(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getAllCloudUsers(customHeaders);
-    }
-
-    public async getAllLocalUsers(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getAllLocalUsers(customHeaders);
-    }
-
-    public async getAllRoles(customHeaders?: CustomHeaders): Promise<unknown> {
-        // Delegate to AccountOperations — single source of truth for /roles endpoint
-        return await this.accountOps.getAllRoles(customHeaders);
-    }
-
-    public async getRoleDetail(roleId: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getRoleDetail(roleId, customHeaders);
-    }
-
-    public async getAvailableRoles(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getAvailableRoles(customHeaders);
-    }
-
-    public async getAllUsersApp(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getAllUsersApp(customHeaders);
-    }
-
-    public async getCloudAccessStatus(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getCloudAccessStatus(customHeaders);
-    }
-
-    public async getCloudUserInfo(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getCloudUserInfo(customHeaders);
-    }
-
-    public async getMfaStatus(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getMfaStatus(customHeaders);
-    }
-
-    public async getRemoteBindingStatus(customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.accountOps.getRemoteBindingStatus(customHeaders);
-    }
-
-    // Schedule operations
-    public async getUpgradeScheduleList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.scheduleOps.getUpgradeScheduleList(siteId, customHeaders);
-    }
-
-    public async getRebootScheduleList(siteTemplateId: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.scheduleOps.getRebootScheduleList(siteTemplateId, customHeaders);
-    }
-
-    public async getPoeScheduleList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.scheduleOps.getPoeScheduleList(siteId, customHeaders);
-    }
-
-    public async getPortScheduleList(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.scheduleOps.getPortScheduleList(siteId, customHeaders);
-    }
-
-    public async getPortSchedulePorts(siteId?: string, customHeaders?: CustomHeaders): Promise<unknown> {
-        return await this.scheduleOps.getPortSchedulePorts(siteId, customHeaders);
-    }
-
-    // Generic API call
-    public async callApi<T = unknown>(config: AxiosRequestConfig, customHeaders?: CustomHeaders): Promise<T> {
-        return await this.request.request<T>(config, true, customHeaders);
-    }
-
-    /**
-     * Build a full Omada API path from a relative path.
-     * @param relativePath - The relative path to append to the base API path
-     * @param version - The API version to use (default: 'v1')
-     */
-    private buildOmadaPath(relativePath: string, version = 'v1'): string {
-        const normalized = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
-        return `/openapi/${version}/${encodeURIComponent(this.omadacId)}${normalized}`;
+        if (this.config.mspId || this.mspMode) {
+            const sites = await this.listMspSites(this.config.mspId ?? this.config.omadacId);
+            this.cachedSites = sites;
+            this.mspMode = true;
+            return sites;
+        }
+
+        const response = await this.request.get<OmadaApiResponse<{ data?: Array<Record<string, unknown>> }>>(this.request.buildOrgPath('/sites'), {
+            params: { page: 1, pageSize: 1000 },
+        });
+
+        if (response.errorCode !== 0 && MSP_FORBIDDEN_CODES.has(response.errorCode)) {
+            const sites = await this.listMspSites(this.config.omadacId);
+            this.cachedSites = sites;
+            this.mspMode = true;
+            return sites;
+        }
+
+        const result = this.request.ensureSuccess(response);
+        const sites = (result.data ?? []).map((site) => this.toSiteSummary(site));
+        this.cachedSites = sites;
+        return sites;
+    }
+
+    public async resolveSite(site?: string): Promise<ResolvedSite> {
+        const sites = await this.listSites();
+        const requested = site?.trim() || this.config.siteId;
+
+        if (!requested) {
+            if (sites.length === 1 && sites[0]) {
+                return this.toResolvedSite(sites[0]);
+            }
+            throw new Error(
+                sites.length === 0
+                    ? 'No sites were returned by the controller.'
+                    : `Multiple sites are available (${sites.map((item) => item.name).join(', ')}). Pass site as a site name or ID, or set OMADA_SITE_ID.`
+            );
+        }
+
+        const byId = sites.find((item) => item.siteId === requested);
+        if (byId) {
+            return this.toResolvedSite(byId);
+        }
+
+        const named = sites.filter((item) => item.name.toLowerCase() === requested.toLowerCase());
+        if (named.length === 1 && named[0]) {
+            return this.toResolvedSite(named[0]);
+        }
+        if (named.length > 1) {
+            throw new Error(`Site name "${requested}" is ambiguous. Pass the site ID instead.`);
+        }
+
+        throw new Error(`Site "${requested}" was not found. Available sites: ${sites.map((item) => item.name).join(', ') || '(none)'}.`);
+    }
+
+    public async getControllerStatus(): Promise<Record<string, unknown>> {
+        const response = await this.request.get<OmadaApiResponse<Record<string, unknown>>>(
+            this.request.buildOrgPath('/system/setting/controller-status')
+        );
+        return this.request.ensureSuccess(response);
+    }
+
+    public async getGeneralSettings(): Promise<Record<string, unknown>> {
+        try {
+            const response = await this.request.get<OmadaApiResponse<Record<string, unknown>>>(
+                this.request.buildOrgPath('/global/controller/setting/general')
+            );
+            return this.request.ensureSuccess(response);
+        } catch (error) {
+            if (this.mspMode) {
+                throw new Error(
+                    'Controller general settings are not available with the current MSP credential. Set OMADA_OMADAC_ID to the customer ID for customer-level calls, and OMADA_MSP_ID to the MSP ID for site listing.'
+                );
+            }
+            throw error;
+        }
+    }
+
+    public async getNetworkOverview(site: ResolvedSite): Promise<unknown> {
+        const response = await this.request.get<OmadaApiResponse<unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/card/overview`, site.omadacId)
+        );
+        return this.request.ensureSuccess(response);
+    }
+
+    public async listDevices(site: ResolvedSite, searchKey?: string): Promise<DeviceSummary[]> {
+        const devices = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/devices`, site.omadacId),
+            { params: searchKey ? { searchKey } : {} },
+            1000
+        );
+        return devices.map((device) => this.toDeviceSummary(device));
+    }
+
+    public async resolveDevice(site: ResolvedSite, query: string): Promise<DeviceSummary> {
+        const devices = await this.listDevices(site, query);
+        const { match, matches } = pickBestMatch(query, devices);
+        if (match) {
+            return match;
+        }
+        if (matches.length > 1) {
+            throw new Error(`Device "${query}" is ambiguous: ${matches.map((item) => `${item.name ?? 'unnamed'} (${item.mac})`).join(', ')}`);
+        }
+        throw new Error(`Device "${query}" was not found on site ${site.name}.`);
+    }
+
+    public async getDeviceDetail(site: ResolvedSite, device: DeviceSummary, detail: DetailLevel): Promise<Record<string, unknown>> {
+        const type = (device.type ?? '').toLowerCase();
+        const mac = encodeURIComponent(formatMac(device.mac));
+        let path: string;
+        if (type.includes('ap') || type === 'eap') {
+            path = `/sites/${encodeURIComponent(site.siteId)}/aps/${mac}`;
+        } else if (type.includes('switch') || type === 'osw') {
+            path = `/sites/${encodeURIComponent(site.siteId)}/switches/${mac}`;
+        } else if (type.includes('gateway') || type === 'osg') {
+            path = `/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}`;
+        } else {
+            return { ...device };
+        }
+
+        const response = await this.request.get<OmadaApiResponse<Record<string, unknown>>>(this.request.buildOrgPath(path, site.omadacId));
+        const info = this.request.ensureSuccess(response);
+        if (detail === 'summary') {
+            return this.compactDeviceDetail(device, info);
+        }
+
+        const extras: Record<string, unknown> = { ...info };
+        if (type.includes('ap') || type === 'eap') {
+            extras.radios = await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/radios`, site.omadacId)
+            );
+            extras.uplink = await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/aps/${mac}/wired-uplink`, site.omadacId)
+            );
+        }
+        return extras;
+    }
+
+    public async listClients(site: ResolvedSite, searchKey?: string): Promise<ClientSummary[]> {
+        const clients = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients`, site.omadacId),
+            { params: searchKey ? { searchKey } : {} },
+            1000
+        );
+        return clients.map((client) => this.toClientSummary(client));
+    }
+
+    public async resolveClient(site: ResolvedSite, query: string): Promise<ClientSummary> {
+        const clients = await this.listClients(site, query);
+        const { match, matches } = pickBestMatch(query, clients);
+        if (match) {
+            return match;
+        }
+        if (matches.length > 1) {
+            throw new Error(
+                `Client "${query}" is ambiguous: ${matches.map((item) => `${item.name ?? item.hostName ?? 'unnamed'} (${item.mac})`).join(', ')}`
+            );
+        }
+        throw new Error(`Client "${query}" was not found on site ${site.name}.`);
+    }
+
+    public async getClientDetail(site: ResolvedSite, client: ClientSummary, detail: DetailLevel): Promise<Record<string, unknown>> {
+        const mac = encodeURIComponent(formatMac(client.mac));
+        const response = await this.request.get<OmadaApiResponse<Record<string, unknown>>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients/${mac}`, site.omadacId)
+        );
+        const info = this.request.ensureSuccess(response);
+        if (detail === 'summary') {
+            return this.compactClientDetail(info);
+        }
+
+        const end = Date.now();
+        const start = end - 24 * 60 * 60 * 1000;
+        return {
+            ...info,
+            history: await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients/${mac}/client-history`, site.omadacId),
+                {
+                    page: 1,
+                    pageSize: 20,
+                }
+            ),
+            connections: await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients/${mac}/client-connection`, site.omadacId),
+                { start, end }
+            ),
+        };
+    }
+
+    public async getWifi(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        const ssids = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/wireless-network/ssids`, site.omadacId),
+            { apiVersion: 'v2' },
+            100
+        );
+        const end = Math.floor(Date.now() / 1000);
+        const start = end - 60 * 60;
+        const summary = await this.safeGet(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/wifi-summary`, site.omadacId),
+            {
+                start,
+                end,
+            }
+        );
+        const channels = await this.safeGet(this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/channels`, site.omadacId));
+
+        const compactSsids = ssids.map((ssid) => ({
+            id: ssid.id ?? ssid.ssidId,
+            name: ssid.name,
+            enabled: ssid.ssidEnable,
+            bands: decodeBands(ssid.band),
+            security: decodeSecurity(ssid.security),
+            guest: ssid.guestNetEnable,
+            vlanId: ssid.vlanEnable ? ssid.vlanId : undefined,
+        }));
+
+        if (detail === 'summary') {
+            return { ssids: compactSsids, summary, channels };
+        }
+        return { ssids, summary, channels };
+    }
+
+    public async getNetwork(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        const lans = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/lan-networks`, site.omadacId),
+            { apiVersion: 'v3' },
+            100
+        );
+        const dhcp = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/setting/service/dhcp`, site.omadacId),
+            {},
+            1000
+        );
+        const dns = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/setting/lan/dns`, site.omadacId),
+            {},
+            1000
+        );
+
+        if (detail === 'summary') {
+            return {
+                lans: lans.map((lan) => ({
+                    id: lan.id ?? lan.networkId,
+                    name: lan.name,
+                    vlan: lan.vlan ?? lan.vlanId,
+                    gateway: lan.gatewaySubnet ?? lan.gateway,
+                    dhcp: lan.dhcpSettings ?? lan.dhcp,
+                })),
+                dhcpReservations: dhcp.map((item) => ({ name: item.name ?? item.description, mac: item.mac, ip: item.ip, network: item.netName })),
+                dnsRules: dns.map((item) => ({ name: item.name, domain: item.domain, type: item.type, enable: item.enable })),
+            };
+        }
+
+        return { lans, dhcpReservations: dhcp, dnsRules: dns };
+    }
+
+    public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        const devices = await this.listDevices(site);
+        const gateways = devices.filter((device) => (device.type ?? '').toLowerCase().includes('gateway') || device.type === 'osg');
+        const wan = [];
+        for (const gateway of gateways) {
+            const mac = encodeURIComponent(formatMac(gateway.mac));
+            const status = await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/wan-status`, site.omadacId)
+            );
+            const speedTest = await this.safeGet(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId)
+            );
+            wan.push({
+                gateway: { name: gateway.name, mac: gateway.mac, ip: gateway.ip },
+                status,
+                speedTest,
+            });
+        }
+
+        const ispLoad = await this.safeGet(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/dashboard/gateway/isp/load`, site.omadacId),
+            undefined,
+            'v2'
+        );
+        const portForwards = await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/nat/port-forwardings`, site.omadacId),
+            {},
+            1000
+        );
+
+        if (detail === 'summary') {
+            return {
+                gateways: wan.map((item) => ({
+                    gateway: item.gateway,
+                    status: item.status,
+                    speedTest: item.speedTest,
+                })),
+                ispLoad,
+                portForwards: portForwards.map((item) => ({
+                    name: item.name,
+                    protocol: item.protocol,
+                    externalPort: item.externalPort ?? item.srcPort,
+                    forwardIp: item.forwardIp ?? item.destIp,
+                    forwardPort: item.forwardPort ?? item.destPort,
+                    enable: item.status ?? item.enable,
+                })),
+            };
+        }
+
+        return { gateways: wan, ispLoad, portForwards };
+    }
+
+    public async getEvents(
+        site: ResolvedSite,
+        options: { kind?: 'alerts' | 'events' | 'all'; module?: 'System' | 'Device' | 'Client'; hours?: number; page?: number; pageSize?: number }
+    ): Promise<Record<string, unknown>> {
+        const hours = options.hours ?? 24;
+        const end = Date.now();
+        const start = end - hours * 60 * 60 * 1000;
+        const page = options.page ?? 1;
+        const pageSize = Math.min(options.pageSize ?? 20, 100);
+        const kind = options.kind ?? 'all';
+        const result: Record<string, unknown> = { site: site.name, hours };
+
+        if (kind === 'alerts' || kind === 'all') {
+            const alerts = await this.request.get<OmadaApiResponse<unknown>>(
+                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/alerts`, site.omadacId),
+                {
+                    params: {
+                        page,
+                        pageSize,
+                        'filters.timeStart': start,
+                        'filters.timeEnd': end,
+                        'filters.module': options.module,
+                    },
+                }
+            );
+            result.alerts = this.request.ensureSuccess(alerts);
+        }
+
+        if (kind === 'events' || kind === 'all') {
+            if (options.module === 'Client') {
+                const clientEvents = await this.request.get<OmadaApiResponse<unknown>>(
+                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/clients`, site.omadacId),
+                    { params: { page, pageSize } }
+                );
+                result.events = this.request.ensureSuccess(clientEvents);
+            } else {
+                const modules = options.module ? [options.module] : (['System', 'Device'] as const);
+                const events = [];
+                for (const moduleName of modules) {
+                    const pageResult = await this.request.get<OmadaApiResponse<unknown>>(
+                        this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/logs/events`, site.omadacId),
+                        {
+                            apiVersion: 'v2',
+                            params: {
+                                page,
+                                pageSize,
+                                'filters.timeStart': start,
+                                'filters.timeEnd': end,
+                                'filters.module': moduleName,
+                            },
+                        }
+                    );
+                    events.push({ module: moduleName, ...(this.request.ensureSuccess(pageResult) as Record<string, unknown>) });
+                }
+                result.events = events;
+            }
+        }
+
+        return result;
+    }
+
+    public async troubleshoot(site: ResolvedSite, query: string): Promise<Record<string, unknown>> {
+        try {
+            const device = await this.resolveDevice(site, query);
+            const detail = await this.getDeviceDetail(site, device, 'full');
+            const timeline = await this.safeGet(
+                this.request.buildOrgPath(
+                    `/sites/${encodeURIComponent(site.siteId)}/devices/${encodeURIComponent(formatMac(device.mac))}/timeline`,
+                    site.omadacId
+                )
+            );
+            const events = await this.getEvents(site, { kind: 'all', module: 'Device', hours: 24, pageSize: 10 });
+            return {
+                kind: 'device',
+                device,
+                detail,
+                timeline,
+                recent: events,
+            };
+        } catch (deviceError) {
+            try {
+                const client = await this.resolveClient(site, query);
+                const detail = await this.getClientDetail(site, client, 'full');
+                const end = Date.now();
+                const start = end - 24 * 60 * 60 * 1000;
+                const timeline = await this.safeGet(
+                    this.request.buildOrgPath(
+                        `/sites/${encodeURIComponent(site.siteId)}/clients/${encodeURIComponent(formatMac(client.mac))}/client-timeline`,
+                        site.omadacId
+                    ),
+                    { start, end, type: 0 }
+                );
+                return {
+                    kind: 'client',
+                    client,
+                    detail,
+                    timeline,
+                };
+            } catch {
+                throw deviceError instanceof Error ? deviceError : new Error(String(deviceError));
+            }
+        }
+    }
+
+    private async listMspSites(mspId: string): Promise<SiteSummary[]> {
+        const sites = await this.request.fetchPaginated<Record<string, unknown>>(this.request.buildMspPath('/sites', mspId), {}, 100);
+        return sites.map((site) => this.toSiteSummary(site, true));
+    }
+
+    private toResolvedSite(site: SiteSummary): ResolvedSite {
+        if (this.isMspMode() === false) {
+            return {
+                siteId: site.siteId,
+                name: site.name,
+                omadacId: this.config.omadacId,
+                customerId: site.customerId,
+                customerName: site.customerName,
+            };
+        }
+
+        if (!site.customerId) {
+            throw new Error(
+                `MSP site "${site.name}" did not include a customerId. Set OMADA_OMADAC_ID to the customer ID shown in the Omada MSP view, and OMADA_MSP_ID to the MSP ID.`
+            );
+        }
+
+        return {
+            siteId: site.siteId,
+            name: site.name,
+            omadacId: site.customerId,
+            customerId: site.customerId,
+            customerName: site.customerName,
+        };
+    }
+
+    private toSiteSummary(site: Record<string, unknown>, msp = false): SiteSummary {
+        return {
+            siteId: String(site.siteId ?? ''),
+            name: String(site.name ?? site.siteName ?? ''),
+            customerId: msp ? optionalString(site.customerId) : undefined,
+            customerName: msp ? optionalString(site.customerName) : undefined,
+            region: optionalString(site.region),
+            timeZone: optionalString(site.timeZone),
+            scenario: optionalString(site.scenario),
+        };
+    }
+
+    private toDeviceSummary(device: Record<string, unknown>): DeviceSummary {
+        return {
+            mac: String(device.mac ?? ''),
+            name: optionalString(device.name),
+            type: optionalString(device.type),
+            model: optionalString(device.modelName) ?? optionalString(device.model),
+            ip: optionalString(device.ip),
+            status: optionalNumber(device.status),
+            firmwareVersion: optionalString(device.firmwareVersion),
+            uptime: (device.uptime as string | number | undefined) ?? undefined,
+            cpuUtil: optionalNumber(device.cpuUtil),
+            memUtil: optionalNumber(device.memUtil),
+            uplinkDeviceName: optionalString(device.uplinkDeviceName),
+            uplinkDeviceMac: optionalString(device.uplinkDeviceMac),
+        };
+    }
+
+    private toClientSummary(client: Record<string, unknown>): ClientSummary {
+        return {
+            mac: String(client.mac ?? ''),
+            name: optionalString(client.name),
+            hostName: optionalString(client.hostName),
+            ip: optionalString(client.ip),
+            wireless: typeof client.wireless === 'boolean' ? client.wireless : undefined,
+            ssid: optionalString(client.ssid),
+            rssi: optionalNumber(client.rssi),
+            snr: optionalNumber(client.snr),
+            apName: optionalString(client.apName),
+            apMac: optionalString(client.apMac),
+            switchName: optionalString(client.switchName),
+            gatewayName: optionalString(client.gatewayName),
+            active: typeof client.active === 'boolean' ? client.active : undefined,
+            lastSeen: optionalNumber(client.lastSeen),
+        };
+    }
+
+    private compactDeviceDetail(device: DeviceSummary, info: Record<string, unknown>): Record<string, unknown> {
+        return {
+            name: info.name ?? device.name,
+            mac: info.mac ?? device.mac,
+            type: device.type,
+            model: info.showModel ?? info.model ?? device.model,
+            ip: info.ip ?? device.ip,
+            firmwareVersion: info.firmwareVersion ?? device.firmwareVersion,
+            status: info.status ?? device.status,
+            cpuUtil: info.cpuUtil ?? device.cpuUtil,
+            memUtil: info.memUtil ?? device.memUtil,
+            uptime: info.uptimeLong ?? info.uptime ?? device.uptime,
+            ports: info.portList ?? info.portConfigs,
+        };
+    }
+
+    private compactClientDetail(info: Record<string, unknown>): Record<string, unknown> {
+        return {
+            name: info.name,
+            hostName: info.hostName,
+            mac: info.mac,
+            ip: info.ip,
+            wireless: info.wireless,
+            ssid: info.ssid,
+            rssi: info.rssi,
+            snr: info.snr,
+            signalLevel: info.signalLevel,
+            apName: info.apName,
+            switchName: info.switchName,
+            gatewayName: info.gatewayName,
+            active: info.active,
+            lastSeen: info.lastSeen,
+            uptime: info.uptime,
+        };
+    }
+
+    private async safeGet(path: string, params?: Record<string, string | number | boolean | undefined>, apiVersion?: string): Promise<unknown> {
+        try {
+            const response = await this.request.get<OmadaApiResponse<unknown>>(path, { params, apiVersion });
+            if (response.errorCode !== 0) {
+                return { error: response.msg ?? 'request failed', errorCode: response.errorCode };
+            }
+            return response.result ?? null;
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : String(error) };
+        }
+    }
+}
+
+function optionalString(value: unknown): string | undefined {
+    return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function decodeBands(band: unknown): string[] {
+    if (typeof band !== 'number') {
+        return [];
+    }
+    const bands: string[] = [];
+    if (band & 1) bands.push('2.4GHz');
+    if (band & 2) bands.push('5GHz');
+    if (band & 4) bands.push('6GHz');
+    return bands;
+}
+
+function decodeSecurity(security: unknown): string {
+    switch (security) {
+        case 0:
+            return 'none';
+        case 2:
+            return 'wpa-enterprise';
+        case 3:
+            return 'wpa-personal';
+        case 4:
+            return 'ppsk-without-radius';
+        case 5:
+            return 'ppsk-with-radius';
+        default:
+            return 'unknown';
     }
 }

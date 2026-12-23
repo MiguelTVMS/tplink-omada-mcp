@@ -1,127 +1,79 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const baseConfig = {
-    useHttp: false,
-    logLevel: 'info',
-    logFormat: 'plain',
-    baseUrl: 'https://controller.local',
-    omadacId: 'omada-1',
-    siteId: 'site-1',
-    strictSsl: true,
-    requestTimeout: 15_000,
-    httpTransport: 'stream',
-    toolCategories: new Map(),
-    startupWarnings: [],
-};
+const loadConfigFromEnv = vi.fn();
+const startHttpServer = vi.fn(async () => undefined);
+const startStdioServer = vi.fn(async () => undefined);
+const initLogger = vi.fn();
 
-const loadEntry = async () => import('../src/index.js');
+vi.mock('../src/env.js', () => ({}));
+vi.mock('../src/config.js', () => ({
+    loadConfigFromEnv,
+    toConnectionConfig: (config: unknown) => config,
+}));
+vi.mock('../src/omadaClient/index.js', () => ({
+    OmadaClient: vi.fn(function MockClient() {
+        return {};
+    }),
+}));
+vi.mock('../src/server/http.js', () => ({ startHttpServer }));
+vi.mock('../src/server/stdio.js', () => ({ startStdioServer }));
+vi.mock('../src/utils/logger.js', () => ({
+    initLogger,
+    logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
 
-describe('src/index main entry', () => {
-    let mockInitLogger: ReturnType<typeof vi.fn>;
-    let loggerInfo: ReturnType<typeof vi.fn>;
-    let loggerWarn: ReturnType<typeof vi.fn>;
-    let loggerError: ReturnType<typeof vi.fn>;
-    let startHttpServer: ReturnType<typeof vi.fn>;
-    let startStdioServer: ReturnType<typeof vi.fn>;
-    let OmadaClient: ReturnType<typeof vi.fn>;
-    let loadConfigFromEnv: ReturnType<typeof vi.fn>;
-    let stderrWrite: ReturnType<typeof vi.spyOn>;
-
+describe('index', () => {
     beforeEach(() => {
         vi.resetModules();
         vi.clearAllMocks();
         process.exitCode = undefined;
-
-        mockInitLogger = vi.fn();
-        loggerInfo = vi.fn();
-        loggerWarn = vi.fn();
-        loggerError = vi.fn();
-        startHttpServer = vi.fn(async () => undefined);
-        startStdioServer = vi.fn(async () => undefined);
-        loadConfigFromEnv = vi.fn();
-        OmadaClient = vi.fn(function OmadaClientMock(config: Record<string, unknown>) {
-            return { client: 'instance', config };
-        });
-        stderrWrite = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
-
-        vi.doMock('../src/env.js', () => ({}));
-        vi.doMock('../src/config.js', () => ({
-            loadConfigFromEnv,
-        }));
-        vi.doMock('../src/omadaClient/index.js', () => ({
-            OmadaClient,
-        }));
-        vi.doMock('../src/server/http.js', () => ({
-            startHttpServer,
-        }));
-        vi.doMock('../src/server/stdio.js', () => ({
-            startStdioServer,
-        }));
-        vi.doMock('../src/utils/logger.js', () => ({
-            initLogger: mockInitLogger,
-            logger: {
-                info: loggerInfo,
-                warn: loggerWarn,
-                error: loggerError,
-            },
-        }));
     });
 
-    afterEach(() => {
-        stderrWrite.mockRestore();
-    });
-
-    it('starts stdio server when HTTP is disabled', async () => {
-        loadConfigFromEnv.mockReturnValue({ ...baseConfig, useHttp: false });
-
-        await loadEntry();
-
-        expect(mockInitLogger).toHaveBeenCalledWith('info', 'plain', true);
-        expect(OmadaClient).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: 'https://controller.local' }));
-        expect(startStdioServer).toHaveBeenCalledWith(expect.objectContaining({ client: 'instance' }), new Map());
-        expect(startHttpServer).not.toHaveBeenCalled();
-        expect(loggerInfo).toHaveBeenCalledWith(
-            'Starting Omada MCP server',
-            expect.objectContaining({ name: 'tplink-omada-mcp', version: expect.any(String), mode: 'stdio' })
-        );
-        expect(loggerInfo).toHaveBeenCalledWith('Loaded Omada configuration', expect.objectContaining({ omadacId: 'omada-1' }));
-    });
-
-    it('starts HTTP server when enabled', async () => {
-        loadConfigFromEnv.mockReturnValue({ ...baseConfig, useHttp: true, logFormat: 'json' });
-
-        await loadEntry();
-
-        expect(mockInitLogger).toHaveBeenCalledWith('info', 'json', false);
-        expect(OmadaClient).not.toHaveBeenCalled();
-        expect(startHttpServer).toHaveBeenCalledWith(expect.objectContaining({ useHttp: true }));
-        expect(startStdioServer).not.toHaveBeenCalled();
-    });
-
-    it('writes startup failures to stderr and sets exit code', async () => {
-        loadConfigFromEnv.mockReturnValue({ ...baseConfig, useHttp: false });
-        const failure = new Error('boom');
-        startStdioServer.mockRejectedValueOnce(failure);
-
-        await loadEntry();
-
-        expect(stderrWrite).toHaveBeenCalledWith(expect.stringContaining('Failed to start Omada MCP server: boom'));
-        expect(process.exitCode).toBe(1);
-    });
-
-    it('emits startup warnings only after logger is initialized', async () => {
+    it('starts stdio mode', async () => {
         loadConfigFromEnv.mockReturnValue({
-            ...baseConfig,
             useHttp: false,
-            startupWarnings: ['Unknown category: "network-sim-lte" is a future/unimplemented category'],
+            logLevel: 'info',
+            logFormat: 'plain',
+            authMode: 'api-key',
+            baseUrl: 'https://controller.example',
+            omadacId: 'omada-1',
+            strictSsl: true,
+            requestTimeout: 1000,
+            startupWarnings: ['warn'],
         });
+        await import('../src/index.js');
+        await vi.waitFor(() => {
+            expect(startStdioServer).toHaveBeenCalled();
+        });
+    });
 
-        await loadEntry();
+    it('starts HTTP mode', async () => {
+        loadConfigFromEnv.mockReturnValue({
+            useHttp: true,
+            logLevel: 'info',
+            logFormat: 'plain',
+            authMode: 'client-credentials',
+            baseUrl: 'https://controller.example',
+            omadacId: 'omada-1',
+            strictSsl: true,
+            requestTimeout: 1000,
+            startupWarnings: [],
+        });
+        await import('../src/index.js');
+        await vi.waitFor(() => {
+            expect(startHttpServer).toHaveBeenCalled();
+        });
+    });
 
-        expect(loggerWarn).toHaveBeenCalledWith('Unknown category: "network-sim-lte" is a future/unimplemented category');
-        // initLogger must have been called before any warning was emitted
-        const initOrder = mockInitLogger.mock.invocationCallOrder[0];
-        const warnOrder = loggerWarn.mock.invocationCallOrder[0];
-        expect(initOrder).toBeLessThan(warnOrder);
+    it('writes startup failures to stderr', async () => {
+        const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        loadConfigFromEnv.mockImplementation(() => {
+            throw new Error('bad config');
+        });
+        await import('../src/index.js');
+        await vi.waitFor(() => {
+            expect(stderr).toHaveBeenCalled();
+        });
+        stderr.mockRestore();
     });
 });

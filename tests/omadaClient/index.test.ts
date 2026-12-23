@@ -1,161 +1,200 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import type { EnvironmentConfig } from '../../src/config.js';
+import type { OmadaConnectionConfig } from '../../src/config.js';
+import { OmadaClient } from '../../src/omadaClient/index.js';
+import { createMockHttp, jsonResponse, omadaOk } from '../helpers/mock-http.js';
 
-type FnMap = Record<string, ReturnType<typeof vi.fn>>;
-
-const siteModule = vi.hoisted(() => {
-    const instance: FnMap & { resolveSiteId?: ReturnType<typeof vi.fn> } = {
-        listSites: vi.fn().mockResolvedValue([{ id: 'site-1' }]),
-    };
-    instance.resolveSiteId = vi.fn().mockReturnValue('resolved-site');
-    const SiteOperations = vi.fn(function () {
-        return instance;
-    });
-    return { instance, SiteOperations };
-});
-
-const deviceModule = vi.hoisted(() => {
-    const instance: FnMap = {
-        listDevices: vi.fn().mockResolvedValue([{ id: 'device-1' }]),
-        getDevice: vi.fn().mockResolvedValue({ id: 'device-1' }),
-        getSwitchStackDetail: vi.fn().mockResolvedValue({ id: 'stack' }),
-        searchDevices: vi.fn().mockResolvedValue([{ id: 'device-2' }]),
-        listDevicesStats: vi.fn().mockResolvedValue({ totalRows: 0 }),
-    };
-    const DeviceOperations = vi.fn(function () {
-        return instance;
-    });
-    return { instance, DeviceOperations };
-});
-
-const clientModule = vi.hoisted(() => {
-    const instance: FnMap = {
-        listClients: vi.fn().mockResolvedValue([{ id: 'client-1' }]),
-        getClient: vi.fn().mockResolvedValue({ id: 'client-1' }),
-        listMostActiveClients: vi.fn().mockResolvedValue([{ id: 'active-1' }]),
-        listClientsActivity: vi.fn().mockResolvedValue([{ id: 'activity' }]),
-        listClientsPastConnections: vi.fn().mockResolvedValue([{ id: 'past' }]),
-    };
-    const ClientOperations = vi.fn(function () {
-        return instance;
-    });
-    return { instance, ClientOperations };
-});
-
-const securityModule = vi.hoisted(() => {
-    const instance: FnMap = { getThreatList: vi.fn().mockResolvedValue({ data: [] }) };
-    const SecurityOperations = vi.fn(function () {
-        return instance;
-    });
-    return { instance, SecurityOperations };
-});
-
-const networkModule = vi.hoisted(() => {
-    const instance: FnMap = {
-        getInternetInfo: vi.fn().mockResolvedValue({ wan: 'ok' }),
-        getPortForwardingStatus: vi.fn().mockResolvedValue({ totalRows: 1 }),
-        getLanNetworkList: vi.fn().mockResolvedValue([{ id: 'lan' }]),
-        getLanProfileList: vi.fn().mockResolvedValue([{ id: 'profile' }]),
-        getWlanGroupList: vi.fn().mockResolvedValue([{ id: 'wlan' }]),
-        getSsidList: vi.fn().mockResolvedValue([{ id: 'ssid' }]),
-        getSsidDetail: vi.fn().mockResolvedValue({ id: 'ssid-detail' }),
-        getFirewallSetting: vi.fn().mockResolvedValue({ rules: [] }),
-    };
-    const NetworkOperations = vi.fn(function () {
-        return instance;
-    });
-    return { instance, NetworkOperations };
-});
-
-const requestModule = vi.hoisted(() => {
-    const instance = {
-        request: vi.fn().mockResolvedValue({ success: true }),
-    } satisfies { request: ReturnType<typeof vi.fn> };
-    const RequestHandler = vi.fn(function () {
-        return instance;
-    });
-    return { instance, RequestHandler };
-});
-
-const authModule = vi.hoisted(() => ({
-    AuthManager: vi.fn(function () {
-        return {};
-    }),
-}));
-
-const axiosModule = vi.hoisted(() => {
-    const axiosInstance = { interceptors: { request: { use: vi.fn() }, response: { use: vi.fn() } } };
-    const create = vi.fn(() => axiosInstance);
-    return { default: { create }, create, axiosInstance };
-});
-
-vi.mock('../../src/omadaClient/site.js', () => ({ SiteOperations: siteModule.SiteOperations }));
-vi.mock('../../src/omadaClient/device.js', () => ({ DeviceOperations: deviceModule.DeviceOperations }));
-vi.mock('../../src/omadaClient/client.js', () => ({ ClientOperations: clientModule.ClientOperations }));
-vi.mock('../../src/omadaClient/security.js', () => ({ SecurityOperations: securityModule.SecurityOperations }));
-vi.mock('../../src/omadaClient/network.js', () => ({ NetworkOperations: networkModule.NetworkOperations }));
-vi.mock('../../src/omadaClient/request.js', () => ({ RequestHandler: requestModule.RequestHandler }));
-vi.mock('../../src/omadaClient/auth.js', () => ({ AuthManager: authModule.AuthManager }));
-vi.mock('axios', () => axiosModule);
-
-const baseConfig: EnvironmentConfig = {
-    baseUrl: 'https://controller.local',
-    clientId: 'client-id',
-    clientSecret: 'secret',
-    omadacId: 'omadac',
-    siteId: 'default-site',
+const config: OmadaConnectionConfig = {
+    baseUrl: 'https://controller.example',
+    omadacId: 'omada-1',
+    authMode: 'api-key',
+    apiKey: 'AK-abc',
     strictSsl: true,
-    requestTimeout: 5000,
-    logLevel: 'info',
-    logFormat: 'plain',
-    useHttp: false,
-    httpTransport: 'stream',
-    httpEnableHealthcheck: true,
-    httpAllowCors: true,
-    httpNgrokEnabled: false,
+    requestTimeout: 1000,
 };
 
-describe('OmadaClient aggregator', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
+function clientWith(handler: (url: string) => unknown): OmadaClient {
+    const { client } = createMockHttp((url) => jsonResponse(handler(url)));
+    return new OmadaClient(config, client);
+}
+
+describe('OmadaClient', () => {
+    it('lists global sites and resolves a single site automatically', async () => {
+        const omada = clientWith((url) => {
+            if (url.includes('/sites?') || url.endsWith('/sites')) {
+                return omadaOk({ totalRows: 1, data: [{ siteId: 's1', name: 'Home' }] });
+            }
+            return omadaOk({});
+        });
+        await expect(omada.resolveSite()).resolves.toMatchObject({ siteId: 's1', name: 'Home', omadacId: 'omada-1' });
     });
 
-    it('initializes dependencies and proxies methods', async () => {
-        const { OmadaClient } = await import('../../src/omadaClient/index.js');
-        const client = new OmadaClient(baseConfig);
+    it('falls back to MSP site listing when global listing is forbidden', async () => {
+        const omada = clientWith((url) => {
+            if (url.includes('/openapi/v1/msp/')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ siteId: 's1', siteName: 'Home', customerId: 'cust-1', customerName: 'Tenant' }],
+                });
+            }
+            if (url.includes('/sites')) {
+                return { errorCode: -1005, msg: 'Operation forbidden' };
+            }
+            return omadaOk({});
+        });
+        const sites = await omada.listSites();
+        expect(omada.isMspMode()).toBe(true);
+        expect(sites[0]).toMatchObject({ name: 'Home', customerId: 'cust-1' });
+        await expect(omada.resolveSite('Home')).resolves.toMatchObject({ omadacId: 'cust-1' });
+    });
 
-        expect(axiosModule.default.create).toHaveBeenCalledWith(expect.objectContaining({ baseURL: 'https://controller.local' }));
-        expect(authModule.AuthManager).toHaveBeenCalledWith(axiosModule.axiosInstance, 'client-id', 'secret', 'omadac');
-        expect(requestModule.RequestHandler).toHaveBeenCalled();
-        expect(siteModule.SiteOperations).toHaveBeenCalledWith(requestModule.instance, expect.any(Function), 'default-site');
+    it('lists MSP sites when OMADA_MSP_ID is set and errors when customerId is missing', async () => {
+        const { client } = createMockHttp(() => jsonResponse(omadaOk({ totalRows: 1, data: [{ siteId: 's1', siteName: 'Home' }] })));
+        const omada = new OmadaClient({ ...config, mspId: 'msp-1' }, client);
+        await omada.listSites();
+        await expect(omada.resolveSite('s1')).rejects.toThrow(/customerId/);
+    });
 
-        await expect(client.listSites()).resolves.toEqual([{ id: 'site-1' }]);
-        await expect(client.listDevices('s1')).resolves.toEqual([{ id: 'device-1' }]);
-        await expect(client.getDevice('dev', 's1')).resolves.toEqual({ id: 'device-1' });
-        await expect(client.getSwitchStackDetail('stack', 's1')).resolves.toEqual({ id: 'stack' });
-        await expect(client.searchDevices('switch')).resolves.toEqual([{ id: 'device-2' }]);
-        await expect(client.listDevicesStats({ page: 1, pageSize: 10 })).resolves.toEqual({ totalRows: 0 });
-        await expect(client.listClients('s1')).resolves.toEqual([{ id: 'client-1' }]);
-        await expect(client.getClient('cli', 's1')).resolves.toEqual({ id: 'client-1' });
-        await expect(client.listMostActiveClients('s1')).resolves.toEqual([{ id: 'active-1' }]);
-        await expect(client.listClientsActivity()).resolves.toEqual([{ id: 'activity' }]);
-        await expect(client.listClientsPastConnections({} as never)).resolves.toEqual([{ id: 'past' }]);
-        await expect(client.getThreatList({} as never)).resolves.toEqual({ data: [] });
-        await expect(client.getInternetInfo('s1')).resolves.toEqual({ wan: 'ok' });
-        await expect(client.getPortForwardingStatus('user')).resolves.toEqual({ totalRows: 1 });
-        await expect(client.getLanNetworkList('s1')).resolves.toEqual([{ id: 'lan' }]);
-        await expect(client.getLanProfileList('s1')).resolves.toEqual([{ id: 'profile' }]);
-        await expect(client.getWlanGroupList('s1')).resolves.toEqual([{ id: 'wlan' }]);
-        await expect(client.getSsidList('wlan', 's1')).resolves.toEqual([{ id: 'ssid' }]);
-        await expect(client.getSsidDetail('wlan', 'ssid', 's1')).resolves.toEqual({ id: 'ssid-detail' });
-        await expect(client.getFirewallSetting('s1')).resolves.toEqual({ rules: [] });
-        await expect(client.callApi({ url: '/path' })).resolves.toEqual({ success: true });
+    it('resolves devices and clients and builds overview payloads', async () => {
+        const omada = clientWith((url) => {
+            if (/\/openapi\/v1\/[^/]+\/sites\?/.test(url) || url.endsWith('/sites')) {
+                return omadaOk({ totalRows: 1, data: [{ siteId: 's1', name: 'Home' }] });
+            }
+            if (url.includes('/devices') && !url.includes('/devices/')) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [
+                        { mac: 'AA-BB-CC-DD-EE-01', name: 'Living AP', type: 'ap', ip: '192.168.1.2', model: 'EAP' },
+                        { mac: 'AA-BB-CC-DD-EE-02', name: 'Gateway', type: 'gateway', ip: '192.168.1.1' },
+                        { mac: 'AA-BB-CC-DD-EE-03', name: 'Core Switch', type: 'switch', ip: '192.168.1.4' },
+                    ],
+                });
+            }
+            if (url.includes('/clients') && !url.includes('/clients/')) {
+                return omadaOk({ totalRows: 1, data: [{ mac: '11-22-33-44-55-66', name: 'Phone', ip: '192.168.1.20', rssi: -50 }] });
+            }
+            if (url.includes('/aps/') && url.includes('/radios')) {
+                return omadaOk({ radio2g: true });
+            }
+            if (url.includes('/wired-uplink')) {
+                return omadaOk({ uplink: true });
+            }
+            if (url.includes('/aps/')) {
+                return omadaOk({ name: 'Living AP', mac: 'AA-BB-CC-DD-EE-01', cpuUtil: 10 });
+            }
+            if (url.includes('/gateways/') && url.includes('wan-status')) {
+                return omadaOk([{ name: 'WAN', internetState: 1 }]);
+            }
+            if (url.includes('/gateways/')) {
+                return omadaOk({ name: 'Gateway', mac: 'AA-BB-CC-DD-EE-02' });
+            }
+            if (url.includes('/switches/')) {
+                return omadaOk({ name: 'Switch', mac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (url.includes('speed-test-result')) {
+                return omadaOk({ down: 100 });
+            }
+            if (url.includes('/clients/')) {
+                return omadaOk({ name: 'Phone', mac: '11-22-33-44-55-66', rssi: -50, active: true });
+            }
+            if (url.includes('wifi-summary') || url.includes('/channels') || url.includes('isp/load')) {
+                return omadaOk({ ok: true });
+            }
+            if (url.includes('wireless-network/ssids')) {
+                return omadaOk({ totalRows: 1, data: [{ id: 'ssid1', name: 'HomeWiFi', ssidEnable: true, band: 3, security: 3 }] });
+            }
+            if (url.includes('lan-networks')) {
+                return omadaOk({ totalRows: 1, data: [{ id: 'lan1', name: 'LAN', vlan: 1 }] });
+            }
+            if (url.includes('/dhcp')) {
+                return omadaOk({ totalRows: 1, data: [{ mac: '11-22-33-44-55-66', ip: '192.168.1.20' }] });
+            }
+            if (url.includes('/dns')) {
+                return omadaOk({ totalRows: 1, data: [{ name: 'nas', domain: 'nas.local', type: 0, enable: true }] });
+            }
+            if (url.includes('port-forwardings')) {
+                return omadaOk({ totalRows: 1, data: [{ name: 'https', forwardIp: '192.168.1.20' }] });
+            }
+            if (url.includes('/logs/alerts')) {
+                return omadaOk({ data: [{ content: 'alert' }] });
+            }
+            if (url.includes('/logs/events')) {
+                return omadaOk({ data: [{ content: 'event' }] });
+            }
+            if (url.includes('/logs/clients')) {
+                return omadaOk({ data: [{ content: 'client-event' }] });
+            }
+            if (url.includes('controller-status')) {
+                return omadaOk({ controllerVersion: '6.5.0' });
+            }
+            if (url.includes('/dashboard/card/overview')) {
+                return omadaOk([{ type: 'ap', total: 1 }]);
+            }
+            if (url.includes('/timeline') || url.includes('client-timeline') || url.includes('client-history') || url.includes('client-connection')) {
+                return omadaOk({ data: [] });
+            }
+            return omadaOk({});
+        });
 
-        expect(siteModule.instance.listSites).toHaveBeenCalled();
-        expect(deviceModule.instance.listDevices).toHaveBeenCalledWith('s1', undefined);
-        expect(clientModule.instance.listClients).toHaveBeenCalledWith('s1', undefined);
-        expect(networkModule.instance.getPortForwardingStatus).toHaveBeenCalledWith('user', undefined, 1, 10, undefined);
-        expect(requestModule.instance.request).toHaveBeenCalledWith({ url: '/path' }, true, undefined);
+        const site = await omada.resolveSite('Home');
+        expect(await omada.getControllerStatus()).toMatchObject({ controllerVersion: '6.5.0' });
+        expect(await omada.getNetworkOverview(site)).toEqual([{ type: 'ap', total: 1 }]);
+        const device = await omada.resolveDevice(site, 'Living AP');
+        expect(await omada.getDeviceDetail(site, device, 'summary')).toMatchObject({ name: 'Living AP' });
+        expect(await omada.getDeviceDetail(site, device, 'full')).toMatchObject({ radios: { radio2g: true } });
+        const gw = await omada.resolveDevice(site, 'Gateway');
+        expect(await omada.getDeviceDetail(site, gw, 'full')).toMatchObject({ name: 'Gateway' });
+        const sw = await omada.resolveDevice(site, 'Core Switch');
+        expect(await omada.getDeviceDetail(site, sw, 'summary')).toMatchObject({ name: 'Switch' });
+        const unknown = { mac: 'AA-BB-CC-DD-EE-99', type: 'olt' };
+        expect(await omada.getDeviceDetail(site, unknown, 'summary')).toMatchObject({ type: 'olt' });
+        const client = await omada.resolveClient(site, 'Phone');
+        expect(await omada.getClientDetail(site, client, 'summary')).toMatchObject({ name: 'Phone' });
+        expect(await omada.getClientDetail(site, client, 'full')).toHaveProperty('history');
+        expect(await omada.getWifi(site, 'summary')).toHaveProperty('ssids');
+        expect(await omada.getWifi(site, 'full')).toHaveProperty('ssids');
+        expect(await omada.getNetwork(site, 'summary')).toHaveProperty('lans');
+        expect(await omada.getNetwork(site, 'full')).toHaveProperty('dhcpReservations');
+        expect(await omada.getWan(site, 'summary')).toHaveProperty('portForwards');
+        expect(await omada.getWan(site, 'full')).toHaveProperty('gateways');
+        const events = await omada.getEvents(site, { kind: 'all' });
+        expect(events).toHaveProperty('alerts');
+        expect(await omada.getEvents(site, { kind: 'events', module: 'Client' })).toHaveProperty('events');
+        expect(await omada.troubleshoot(site, 'Living AP')).toMatchObject({ kind: 'device' });
+        expect(await omada.troubleshoot(site, 'Phone')).toMatchObject({ kind: 'client' });
+    });
+
+    it('throws clear errors for missing or ambiguous sites and devices', async () => {
+        const omada = clientWith((url) => {
+            if (/\/openapi\/v1\/[^/]+\/sites\?/.test(url)) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [
+                        { siteId: 's1', name: 'Home' },
+                        { siteId: 's2', name: 'Office' },
+                    ],
+                });
+            }
+            if (url.includes('/devices')) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [
+                        { mac: 'AA-BB-CC-DD-EE-01', name: 'Living AP', type: 'ap' },
+                        { mac: 'AA-BB-CC-DD-EE-02', name: 'Office AP', type: 'ap' },
+                    ],
+                });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({ totalRows: 0, data: [] });
+            }
+            return omadaOk({});
+        });
+        await expect(omada.resolveSite()).rejects.toThrow(/Multiple sites/);
+        await expect(omada.resolveSite('missing')).rejects.toThrow(/was not found/);
+        const site = await omada.resolveSite('s1');
+        await expect(omada.resolveDevice(site, 'AP')).rejects.toThrow(/ambiguous/);
+        await expect(omada.resolveDevice(site, 'nope')).rejects.toThrow(/not found/);
+        await expect(omada.resolveClient(site, 'nope')).rejects.toThrow(/not found/);
+        await expect(omada.troubleshoot(site, 'nope')).rejects.toThrow(/not found/);
     });
 });
