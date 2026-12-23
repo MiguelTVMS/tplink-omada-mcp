@@ -63,6 +63,32 @@ export class OmadaClient {
         return sites;
     }
 
+    public async getSite(site?: string, detail: DetailLevel = 'summary'): Promise<Record<string, unknown>> {
+        const resolved = await this.resolveSite(site);
+        const response = await this.request.get<OmadaApiResponse<Record<string, unknown>>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(resolved.siteId)}`, resolved.omadacId)
+        );
+        const info = this.request.ensureSuccess(response);
+        if (detail === 'full') {
+            return {
+                ...info,
+                resolved,
+            };
+        }
+
+        return {
+            siteId: info.siteId ?? info.id ?? resolved.siteId,
+            name: info.name ?? resolved.name,
+            type: info.type,
+            region: info.region,
+            timeZone: info.timeZone,
+            scenario: info.scenario,
+            address: info.address,
+            customerId: resolved.customerId,
+            customerName: resolved.customerName,
+        };
+    }
+
     public async resolveSite(site?: string): Promise<ResolvedSite> {
         const sites = await this.listSites();
         const requested = site?.trim() || this.config.siteId;

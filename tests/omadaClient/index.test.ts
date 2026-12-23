@@ -130,6 +130,9 @@ describe('OmadaClient', () => {
             if (url.includes('/dashboard/card/overview')) {
                 return omadaOk([{ type: 'ap', total: 1 }]);
             }
+            if (/\/sites\/s1(\?|$)/.test(url)) {
+                return omadaOk({ siteId: 's1', name: 'Home', region: 'Portugal', timeZone: 'UTC', scenario: 'Home' });
+            }
             if (url.includes('/timeline') || url.includes('client-timeline') || url.includes('client-history') || url.includes('client-connection')) {
                 return omadaOk({ data: [] });
             }
@@ -138,6 +141,8 @@ describe('OmadaClient', () => {
 
         const site = await omada.resolveSite('Home');
         expect(await omada.getControllerStatus()).toMatchObject({ controllerVersion: '6.5.0' });
+        expect(await omada.getSite('Home', 'summary')).toMatchObject({ name: 'Home', region: 'Portugal' });
+        expect(await omada.getSite('Home', 'full')).toHaveProperty('resolved');
         expect(await omada.getNetworkOverview(site)).toEqual([{ type: 'ap', total: 1 }]);
         const device = await omada.resolveDevice(site, 'Living AP');
         expect(await omada.getDeviceDetail(site, device, 'summary')).toMatchObject({ name: 'Living AP' });

@@ -1,17 +1,19 @@
 # TP-Link Omada MCP server
 
-Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact, read-only view of a home or homelab network: overview, devices, clients, Wi-Fi, LAN, WAN, events, and troubleshooting.
+Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact, read-only view of a home or homelab network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, and troubleshooting.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
 
 ## What changed in v1.0.0
 
-v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now exposes about ten intent-driven read-only tools instead of 328 endpoint wrappers. Write operations are deferred.
+v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now exposes a compact set of intent-driven read-only tools instead of 328 endpoint wrappers. Write operations are deferred.
 
 ## Tools
 
 | Tool                 | Purpose                                                     |
 | -------------------- | ----------------------------------------------------------- |
+| `omada_list_sites`   | List sites, including MSP site discovery                    |
+| `omada_get_site`     | Site detail by name or ID                                   |
 | `omada_overview`     | Controller version, sites, device/client health, WAN status |
 | `omada_list_devices` | List APs, switches, and gateways                            |
 | `omada_get_device`   | Device detail by name, IP, or MAC                           |

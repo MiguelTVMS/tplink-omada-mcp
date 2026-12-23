@@ -15,6 +15,66 @@ const overviewOutput = z.object({
 
 export function registerAllTools(server: McpServer, client: OmadaClient): void {
     server.registerTool(
+        'omada_list_sites',
+        {
+            description:
+                'List sites on the controller. Uses the MSP site list automatically when the controller is in MSP mode. Use this to discover site names and IDs before calling site-scoped tools.',
+            inputSchema: z.object({
+                query: z.string().optional().describe('Optional site name or ID filter.'),
+                detail: detailField,
+            }),
+            outputSchema: z.object({
+                mspMode: z.boolean(),
+                sites: z.array(z.record(z.string(), z.unknown())),
+            }),
+            annotations: READ_ONLY_ANNOTATIONS,
+        },
+        wrapToolHandler('omada_list_sites', async ({ query, detail }) => {
+            const sites = await client.listSites();
+            const filtered = query
+                ? sites.filter(
+                      (site) =>
+                          site.siteId === query ||
+                          site.name.toLowerCase() === query.toLowerCase() ||
+                          site.name.toLowerCase().includes(query.toLowerCase())
+                  )
+                : sites;
+            return toToolResult({
+                mspMode: client.isMspMode(),
+                sites:
+                    detail === 'full'
+                        ? filtered
+                        : filtered.map((site) => ({
+                              siteId: site.siteId,
+                              name: site.name,
+                              customerId: site.customerId,
+                              customerName: site.customerName,
+                              region: site.region,
+                              timeZone: site.timeZone,
+                          })),
+            });
+        })
+    );
+
+    server.registerTool(
+        'omada_get_site',
+        {
+            description: 'Get one site by name or ID, including region, timezone, and scenario. Defaults to the only site or OMADA_SITE_ID.',
+            inputSchema: z.object({
+                site: siteField,
+                detail: detailField,
+            }),
+            outputSchema: z.object({
+                site: z.record(z.string(), z.unknown()),
+            }),
+            annotations: READ_ONLY_ANNOTATIONS,
+        },
+        wrapToolHandler('omada_get_site', async ({ site, detail }) => {
+            return toToolResult({ site: await client.getSite(site, detail ?? 'summary') });
+        })
+    );
+
+    server.registerTool(
         'omada_overview',
         {
             description:

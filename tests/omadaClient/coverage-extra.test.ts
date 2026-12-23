@@ -87,6 +87,20 @@ describe('additional client and request coverage', () => {
         await expect(new OmadaClient(config, ok.client).getGeneralSettings()).resolves.toEqual({ name: 'ctrl' });
     });
 
+    it('falls back to site id and resolved name when getSite omits those fields', async () => {
+        const { client } = createMockHttp((url) => {
+            if (url.includes('/sites?')) {
+                return jsonResponse(omadaOk({ totalRows: 1, data: [{ siteId: 's1', name: 'Home' }] }));
+            }
+            if (url.includes('/sites/s1')) {
+                return jsonResponse(omadaOk({ id: 's1', type: 0, scenario: 'Home' }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        await expect(omada.getSite()).resolves.toMatchObject({ siteId: 's1', name: 'Home', scenario: 'Home' });
+    });
+
     it('decodes unknown wifi bands and security modes', async () => {
         const { client } = createMockHttp((url) => {
             if (url.includes('/sites?')) {

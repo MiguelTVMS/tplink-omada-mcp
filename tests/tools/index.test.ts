@@ -6,7 +6,11 @@ import { registerAllTools } from '../../src/tools/index.js';
 
 function createClient(): OmadaClient {
     return {
-        listSites: vi.fn(async () => [{ siteId: 's1', name: 'Home' }]),
+        listSites: vi.fn(async () => [
+            { siteId: 's1', name: 'Home', region: 'PT', timeZone: 'UTC' },
+            { siteId: 's2', name: 'Office', customerId: 'cust-1', customerName: 'Tenant' },
+        ]),
+        getSite: vi.fn(async () => ({ siteId: 's1', name: 'Home', region: 'Portugal' })),
         resolveSite: vi.fn(async () => ({ siteId: 's1', name: 'Home', omadacId: 'omada-1' })),
         isMspMode: vi.fn(() => false),
         getControllerStatus: vi.fn(async () => ({ controllerVersion: '6.5.0' })),
@@ -26,7 +30,7 @@ function createClient(): OmadaClient {
 }
 
 describe('tools', () => {
-    it('registers the ten read-only tools and executes them', async () => {
+    it('registers the read-only tools and executes them', async () => {
         const server = createServer();
         const client = createClient();
         registerAllTools(server, client);
@@ -38,7 +42,9 @@ describe('tools', () => {
                 'omada_find_clients',
                 'omada_get_client',
                 'omada_get_device',
+                'omada_get_site',
                 'omada_list_devices',
+                'omada_list_sites',
                 'omada_network',
                 'omada_overview',
                 'omada_troubleshoot',
@@ -52,6 +58,18 @@ describe('tools', () => {
         }
 
         const invoke = async (name: string, args: Record<string, unknown>) => registered[name]!.handler(args, {});
+        expect((await invoke('omada_list_sites', { query: 'Home' })).structuredContent).toMatchObject({
+            sites: [{ siteId: 's1', name: 'Home' }],
+        });
+        expect((await invoke('omada_list_sites', { query: 's2', detail: 'full' })).structuredContent).toMatchObject({
+            sites: [{ siteId: 's2', name: 'Office' }],
+        });
+        expect((await invoke('omada_list_sites', { query: 'off' })).structuredContent).toMatchObject({
+            sites: [{ siteId: 's2', name: 'Office' }],
+        });
+        expect((await invoke('omada_list_sites', { query: 'missing' })).structuredContent).toMatchObject({ sites: [] });
+        expect((await invoke('omada_list_sites', {})).structuredContent).toHaveProperty('sites');
+        expect((await invoke('omada_get_site', { site: 'Home', detail: 'full' })).structuredContent).toHaveProperty('site');
         expect((await invoke('omada_overview', { detail: 'summary' })).structuredContent).toMatchObject({ mspMode: false });
         expect((await invoke('omada_list_devices', {})).structuredContent).toHaveProperty('devices');
         expect((await invoke('omada_get_device', { device: 'AP' })).structuredContent).toHaveProperty('device');
