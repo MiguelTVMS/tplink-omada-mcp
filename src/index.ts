@@ -1,31 +1,34 @@
+#!/usr/bin/env node
+import { realpathSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import './env.js';
 import pkg from '../package.json' with { type: 'json' };
-import type { OmadaConnectionConfig } from './config.js';
-import { loadConfigFromEnv } from './config.js';
+import { formatCliHelp, parseCliArgs } from './cli.js';
+import { loadConfigFromEnv, toConnectionConfig } from './config.js';
 import { OmadaClient } from './omadaClient/index.js';
 import { startHttpServer } from './server/http.js';
 import { startStdioServer } from './server/stdio.js';
 import { initLogger, logger } from './utils/logger.js';
 
-async function main(): Promise<void> {
-    const config = loadConfigFromEnv();
+export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+    const cli = parseCliArgs(argv);
+    if (cli.help) {
+        process.stdout.write(formatCliHelp());
+        return;
+    }
 
-    // When running in stdio mode, logs must go to stderr to avoid interfering with MCP protocol on stdout
-    const useStderr = !config.useHttp;
+    const config = loadConfigFromEnv(process.env, cli);
+    initLogger(config.logLevel, config.logFormat, !config.useHttp);
 
-    // Initialize logger with configured level, format, and output stream
-    initLogger(config.logLevel, config.logFormat, useStderr);
-
-    // Startup banner
     logger.info('Starting Omada MCP server', {
         name: pkg.name,
         version: pkg.version,
-        description: pkg.description,
         mode: config.useHttp ? 'http' : 'stdio',
-        logLevel: config.logLevel,
+        authMode: config.authMode,
+        toolsets: config.toolsets,
         nodeVersion: process.version,
-        platform: process.platform,
-        arch: process.arch,
     });
 
     for (const warning of config.startupWarnings) {
@@ -34,33 +37,48 @@ async function main(): Promise<void> {
 
     logger.info('Loaded Omada configuration', {
         baseUrl: config.baseUrl,
-        omadacId: config.omadacId ?? '(from headers)',
+        omadacId: config.omadacId,
+        mspId: config.mspId ?? null,
         siteId: config.siteId ?? null,
         strictSsl: config.strictSsl,
-        requestTimeout: config.requestTimeout ?? null,
+        customCa: Boolean(config.caCertPath),
+        requestTimeout: config.requestTimeout,
     });
 
     if (config.useHttp) {
         await startHttpServer(config);
-    } else {
-        // In stdio mode, the three credential fields are validated as required by loadConfigFromEnv
-        const omadaConfig: OmadaConnectionConfig = {
-            baseUrl: config.baseUrl,
-            clientId: config.clientId as string,
-            clientSecret: config.clientSecret as string,
-            omadacId: config.omadacId as string,
-            siteId: config.siteId,
-            strictSsl: config.strictSsl,
-            requestTimeout: config.requestTimeout,
-        };
-        const client = new OmadaClient(omadaConfig);
-        await startStdioServer(client, config.toolCategories);
+        return;
+    }
+
+    const client = new OmadaClient(toConnectionConfig(config));
+    await startStdioServer(client, config.toolsets);
+}
+
+export async function runCli(argv: string[] = process.argv.slice(2)): Promise<void> {
+    try {
+        await main(argv);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`Failed to start Omada MCP server: ${message}\n`);
+        process.exitCode = 1;
     }
 }
-main().catch((error) => {
-    const message = error instanceof Error ? error.message : String(error);
-    // Use process.stderr.write directly — logger may not have been initialized yet
-    // (e.g. if loadConfigFromEnv() threw before initLogger() was called)
-    process.stderr.write(`Failed to start Omada MCP server: ${message}\n`);
-    process.exitCode = 1;
-});
+
+export function isCliEntrypoint(invoked = process.argv[1], self = fileURLToPath(import.meta.url)): boolean {
+    if (!invoked) {
+        return false;
+    }
+    const resolvedInvoked = path.resolve(invoked);
+    if (resolvedInvoked === self) {
+        return true;
+    }
+    try {
+        return realpathSync(resolvedInvoked) === realpathSync(self);
+    } catch {
+        return invoked.endsWith('tplink-omada-mcp') || invoked.endsWith(`${path.sep}index.js`) || invoked.endsWith(`${path.sep}index.ts`);
+    }
+}
+
+if (isCliEntrypoint()) {
+    void runCli();
+}

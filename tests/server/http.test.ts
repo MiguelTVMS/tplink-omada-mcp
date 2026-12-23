@@ -1,109 +1,161 @@
+import { connect } from 'node:net';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-    createShutdownHandler,
-    getRequestUrl,
-    isSensitiveKey,
-    maskValue,
-    sanitizeHeaders,
-    sanitizePayload,
-    sendJson,
-} from '../../src/server/http.js';
-import { logger } from '../../src/utils/logger.js';
+import type { EnvironmentConfig } from '../../src/config.js';
 
-describe('server/http helpers', () => {
-    describe('getRequestUrl', () => {
-        it('returns undefined when url missing', () => {
-            const req = { url: undefined, headers: {} } as unknown as import('node:http').IncomingMessage;
-            expect(getRequestUrl(req, 3000)).toBeUndefined();
-        });
+vi.mock('../../src/server/stream.js', async () => {
+    const actual = await vi.importActual<typeof import('../../src/server/stream.js')>('../../src/server/stream.js');
+    return {
+        ...actual,
+        handleStreamRequest: vi.fn((_config, _req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true }));
+        }),
+    };
+});
 
-        it('resolves relative url using host header', () => {
-            const req = { url: '/foo', headers: { host: 'example.com:8080' } } as unknown as import('node:http').IncomingMessage;
-            const url = getRequestUrl(req, 3000);
-            expect(url?.href).toBe('http://example.com:8080/foo');
-        });
+import { startHttpServer } from '../../src/server/http.js';
+
+const config = {
+    httpPort: 0,
+    httpBindAddr: '127.0.0.1',
+    httpPath: '/mcp',
+    httpEnableHealthcheck: true,
+    httpHealthcheckPath: '/health',
+    httpAllowCors: true,
+    httpAllowedOrigins: ['localhost', '127.0.0.1'],
+    httpAuthToken: 'token',
+    httpMaxSessions: 4,
+    httpSessionIdleTimeoutMs: 1000,
+} as EnvironmentConfig;
+
+async function listen(serverConfig: EnvironmentConfig = config): Promise<{ port: number; close: () => Promise<void> }> {
+    const server = await startHttpServer({ ...serverConfig, httpPort: 0 });
+    const address = server.address();
+    if (!address || typeof address === 'string') {
+        throw new Error('expected TCP address');
+    }
+    return {
+        port: address.port,
+        close: async () =>
+            await new Promise<void>((resolve) => {
+                server.close(() => resolve());
+            }).catch(() => undefined),
+    };
+}
+
+describe('HTTP server', () => {
+    it('serves health, rejects unauthorized MCP calls, and accepts authorized requests', async () => {
+        const server = await listen();
+        try {
+            const health = await fetch(`http://127.0.0.1:${server.port}/health`);
+            expect(health.status).toBe(200);
+            const legacyHealth = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+            expect(legacyHealth.status).toBe(200);
+
+            const unauthorized = await fetch(`http://127.0.0.1:${server.port}/mcp`, { method: 'POST', body: '{}' });
+            expect(unauthorized.status).toBe(401);
+
+            const authorized = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json', Origin: 'http://localhost' },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+            });
+            expect(authorized.status).toBe(200);
+
+            const missing = await fetch(`http://127.0.0.1:${server.port}/nope`);
+            expect(missing.status).toBe(404);
+
+            const preflight = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'OPTIONS',
+                headers: { Origin: 'http://localhost' },
+            });
+            expect(preflight.status).toBe(204);
+
+            const badOrigin = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', Origin: 'http://evil.example', 'Content-Type': 'application/json' },
+                body: '{}',
+            });
+            expect(badOrigin.status).toBe(403);
+
+            const badJson = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+                body: '{',
+            });
+            expect(badJson.status).toBe(400);
+
+            const get = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                headers: { Authorization: 'Bearer token' },
+            });
+            expect(get.status).toBe(200);
+
+            const invalid = await new Promise<string>((resolve, reject) => {
+                const socket = connect(server.port, '127.0.0.1', () => {
+                    socket.write('GET http://[ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n');
+                });
+                let data = '';
+                socket.on('data', (chunk) => {
+                    data += chunk.toString('utf8');
+                });
+                socket.on('end', () => resolve(data));
+                socket.on('error', reject);
+            });
+            expect(invalid).toContain('400');
+        } finally {
+            await server.close();
+        }
     });
 
-    describe('sendJson', () => {
-        it('writes response headers and payload', () => {
-            const writeHead = vi.fn();
-            const end = vi.fn();
-            const res = { writeHead, end } as unknown as import('node:http').ServerResponse;
-
-            sendJson(res, 201, { ok: true });
-
-            expect(writeHead).toHaveBeenCalledWith(201, expect.objectContaining({ 'Content-Type': 'application/json' }));
-            expect(end).toHaveBeenCalledWith(JSON.stringify({ ok: true }));
+    it('covers disabled health checks, disabled CORS, and handler failures', async () => {
+        const { handleStreamRequest } = await import('../../src/server/stream.js');
+        vi.mocked(handleStreamRequest).mockImplementationOnce(() => {
+            throw new Error('handler failed');
         });
+        const server = await listen({ ...config, httpEnableHealthcheck: false, httpAllowCors: false });
+        try {
+            const health = await fetch(`http://127.0.0.1:${server.port}/health`);
+            expect(health.status).toBe(404);
+            const failed = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+                body: '{}',
+            });
+            expect(failed.status).toBe(500);
+            vi.mocked(handleStreamRequest).mockImplementationOnce((_config, _req, res) => {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                throw new Error('after headers');
+            });
+            const partial = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
+                method: 'POST',
+                headers: { Authorization: 'Bearer token', 'Content-Type': 'application/json' },
+                body: '{}',
+            });
+            expect(partial.status).toBe(200);
+            const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+            process.emit('SIGTERM');
+            await vi.waitFor(() => {
+                expect(exit).toHaveBeenCalledWith(0);
+            });
+            exit.mockRestore();
+        } finally {
+            await server.close();
+        }
     });
 
-    describe('sanitizeHeaders', () => {
-        it('masks sensitive headers and keeps arrays', () => {
-            const headers = {
-                Authorization: 'Bearer secret-token',
-                'X-Custom': 'value',
-                Cookie: ['foo=bar', 'baz=qux'],
-            } satisfies Record<string, string | string[]>;
-
-            const sanitized = sanitizeHeaders(headers);
-
-            expect(sanitized.Authorization).toMatch(/…/);
-            expect(sanitized['x-custom']).toBeUndefined();
-            expect(sanitized['X-Custom']).toBe('value');
-            expect(Array.isArray(sanitized.Cookie)).toBe(true);
-        });
-    });
-
-    describe('sanitizePayload', () => {
-        it('masks nested sensitive fields and strings', () => {
-            const payload = {
-                token: 'abcd1234abcd1234',
-                nested: { password: 'hunter2', value: 'safe' },
-                array: ['short', 'averylongstringtokenvaluehere'],
-            };
-
-            const sanitized = sanitizePayload(payload) as Record<string, unknown>;
-
-            expect(sanitized.token).toMatch(/…/);
-            expect((sanitized.nested as Record<string, unknown>).password).toBe('********');
-            expect((sanitized.nested as Record<string, unknown>).value).toBe('safe');
-        });
-    });
-
-    describe('maskValue utility', () => {
-        it('masks strings of varying lengths', () => {
-            expect(maskValue('short')).toBe('********');
-            expect(maskValue('verylongsecretvalue')).toBe('very…alue');
-        });
-
-        it('replaces arrays/objects with masked markers', () => {
-            expect(maskValue(['a', 'b'])).toEqual(['********', '********']);
-            expect(maskValue({ secret: 'value' })).toBe('[masked-object]');
-        });
-    });
-
-    describe('isSensitiveKey', () => {
-        it('matches various secret field names', () => {
-            expect(isSensitiveKey('Authorization')).toBe(true);
-            expect(isSensitiveKey('client-id')).toBe(true);
-            expect(isSensitiveKey('X-Trace')).toBe(false);
-        });
-    });
-
-    describe('createShutdownHandler', () => {
-        it('closes sessions then http server in order', async () => {
-            const closeSessions = vi.fn().mockResolvedValue(undefined);
-            const closeHttp = vi.fn().mockResolvedValue(undefined);
-            const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-            const errorSpy = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
-
-            await createShutdownHandler('SIGTERM', closeHttp, closeSessions);
-
-            expect(closeSessions).toHaveBeenCalled();
-            expect(closeHttp).toHaveBeenCalled();
-            warnSpy.mockRestore();
-            errorSpy.mockRestore();
-        });
+    it('shuts down cleanly on SIGINT after closing the HTTP server', async () => {
+        const server = await listen();
+        const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+        try {
+            process.emit('SIGINT');
+            await vi.waitFor(() => {
+                expect(exit).toHaveBeenCalledWith(0);
+            });
+        } finally {
+            exit.mockRestore();
+            await server.close();
+        }
     });
 });
