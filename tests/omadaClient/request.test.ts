@@ -139,6 +139,14 @@ describe('RequestHandler', () => {
         const payload = await request.get<{ errorCode: number; msg?: string }>(request.buildOrgPath('/sites'));
         expect(() => request.ensureSuccess(payload)).toThrow(/Static API Keys require Omada Controller 6.4\+/);
         expect(() => request.ensureSuccess(payload)).toThrow(/Verify the key is valid/);
+        try {
+            request.ensureSuccess(payload);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            expect(message.startsWith('Static API Keys require Omada Controller 6.4+')).toBe(true);
+            expect(message).not.toMatch(/access token has expired/i);
+            expect(message).not.toContain('..');
+        }
     });
 });
 

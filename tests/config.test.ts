@@ -108,7 +108,26 @@ describe('loadConfigFromEnv', () => {
                 OMADA_CLIENT_ID: '',
                 OMADA_CLIENT_SECRET: 'secret',
             })
-        ).toThrow(/OMADA_CLIENT_ID|OMADA_API_KEY/);
+        ).toThrow(/OMADA_CLIENT_ID is set but empty/);
+
+        expect(() =>
+            loadConfigFromEnv({
+                OMADA_BASE_URL: 'https://omada.example.com',
+                OMADA_OMADAC_ID: 'omada-1',
+                OMADA_CLIENT_ID: 'id',
+                OMADA_CLIENT_SECRET: '',
+            })
+        ).toThrow(/OMADA_CLIENT_SECRET is set but empty/);
+
+        expect(() =>
+            loadConfigFromEnv({
+                OMADA_BASE_URL: 'https://omada.example.com',
+                OMADA_OMADAC_ID: 'omada-1',
+                OMADA_API_KEY: '',
+                OMADA_CLIENT_ID: 'id',
+                OMADA_CLIENT_SECRET: 'secret',
+            })
+        ).toThrow(/OMADA_API_KEY is set but empty/);
 
         expect(() =>
             loadConfigFromEnv({
@@ -137,5 +156,56 @@ describe('loadConfigFromEnv', () => {
         expect(config.siteId).toBeUndefined();
         expect(config.mspId).toBeUndefined();
         expect(config.requestTimeout).toBe(30_000);
+        expect(config.toolsets).toEqual(['sites', 'devices', 'clients', 'wifi', 'network', 'wan', 'events', 'troubleshoot']);
+        expect(config.httpHealthcheckPath).toBe('/health');
+    });
+
+    it('enables HTTP from MCP_TRANSPORT, CLI, and host aliases', () => {
+        const fromTransport = loadConfigFromEnv({
+            ...baseEnv,
+            MCP_TRANSPORT: 'http',
+            MCP_HTTP_AUTH_TOKEN: 'secret-token',
+            MCP_HTTP_HOST: '0.0.0.0',
+        });
+        expect(fromTransport.useHttp).toBe(true);
+        expect(fromTransport.httpBindAddr).toBe('0.0.0.0');
+
+        const fromCli = loadConfigFromEnv(
+            {
+                ...baseEnv,
+                MCP_HTTP_AUTH_TOKEN: 'secret-token',
+            },
+            { http: true }
+        );
+        expect(fromCli.useHttp).toBe(true);
+
+        const stdioWins = loadConfigFromEnv({
+            ...baseEnv,
+            MCP_TRANSPORT: 'stdio',
+            MCP_SERVER_USE_HTTP: 'true',
+            MCP_HTTP_AUTH_TOKEN: 'secret-token',
+        });
+        expect(stdioWins.useHttp).toBe(false);
+    });
+
+    it('rejects invalid transport, unknown toolsets, container stdio, and missing HTTP auth', () => {
+        expect(() => loadConfigFromEnv({ ...baseEnv, MCP_TRANSPORT: 'sse' })).toThrow(/MCP_TRANSPORT/);
+        expect(() => loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,vpn' })).toThrow(/Unknown OMADA_TOOLSETS/);
+        expect(() =>
+            loadConfigFromEnv({
+                ...baseEnv,
+                MCP_REQUIRE_HTTP: 'true',
+                MCP_TRANSPORT: 'stdio',
+            })
+        ).toThrow(/only supports HTTP transport/);
+        expect(() =>
+            loadConfigFromEnv({
+                ...baseEnv,
+                MCP_TRANSPORT: 'http',
+                MCP_HTTP_HOST: '0.0.0.0',
+            })
+        ).toThrow(/MCP_HTTP_AUTH_TOKEN/);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,wan' }).toolsets).toEqual(['wifi', 'wan']);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsets).toHaveLength(8);
     });
 });

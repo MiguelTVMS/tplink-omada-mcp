@@ -1,21 +1,21 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:24-bookworm-slim AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
-COPY package*.json ./
-RUN npm install
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:24-bookworm-slim AS build
+FROM node:24-alpine AS build
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
 
-FROM node:24-bookworm-slim AS runtime
+FROM node:24-alpine AS runtime
 
-# OCI metadata labels
 LABEL org.opencontainers.image.title="TP-Link Omada MCP Server"
-LABEL org.opencontainers.image.description="Model Context Protocol server for TP-Link Omada controller APIs"
+LABEL org.opencontainers.image.description="Read-only Model Context Protocol server for TP-Link Omada Controller"
 LABEL org.opencontainers.image.authors="João Miguel Tabosa Vaz Marques Silva <joao@miguel.ms>"
 LABEL org.opencontainers.image.url="https://github.com/MiguelTVMS/tplink-omada-mcp"
 LABEL org.opencontainers.image.source="https://github.com/MiguelTVMS/tplink-omada-mcp"
@@ -24,10 +24,19 @@ LABEL org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends curl \
-  && rm -rf /var/lib/apt/lists/*
-COPY package*.json ./
-RUN npm install --omit=dev --ignore-scripts
+ENV MCP_TRANSPORT=http
+ENV MCP_REQUIRE_HTTP=true
+ENV MCP_HTTP_HOST=0.0.0.0
+ENV MCP_HTTP_BIND_ADDR=0.0.0.0
+ENV MCP_HTTP_PORT=3000
+ENV MCP_HTTP_HEALTHCHECK_PATH=/health
+
+COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+COPY package.json ./
+
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.MCP_HTTP_PORT||3000)+(process.env.MCP_HTTP_HEALTHCHECK_PATH||'/health')).then((response)=>process.exit(response.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/index.js"]

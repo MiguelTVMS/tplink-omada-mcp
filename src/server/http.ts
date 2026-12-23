@@ -76,7 +76,7 @@ export async function startHttpServer(config: EnvironmentConfig): Promise<http.S
                 return;
             }
 
-            if (config.httpEnableHealthcheck && url.pathname === config.httpHealthcheckPath) {
+            if (config.httpEnableHealthcheck && isHealthcheckPath(url.pathname, config.httpHealthcheckPath)) {
                 sendJson(res, 200, { status: 'ok' });
                 return;
             }
@@ -133,19 +133,36 @@ export async function startHttpServer(config: EnvironmentConfig): Promise<http.S
     });
 
     const shutdown = async () => {
-        await closeAllStreamSessions(sessions);
-        await new Promise<void>((resolve) => {
-            httpServer.close(() => resolve());
-        });
+        await shutdownHttpServer(httpServer, sessions);
     };
 
     for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         process.on(signal, () => {
-            void shutdown();
+            void shutdown().finally(() => {
+                process.exit(0);
+            });
         });
     }
 
     return httpServer;
+}
+
+export async function shutdownHttpServer(httpServer: http.Server, sessions: Parameters<typeof closeAllStreamSessions>[0]): Promise<void> {
+    logger.info('Shutting down HTTP server');
+    await closeAllStreamSessions(sessions);
+    await new Promise<void>((resolve, reject) => {
+        httpServer.close((error) => {
+            if (error && (error as NodeJS.ErrnoException).code !== 'ERR_SERVER_NOT_RUNNING') {
+                reject(error);
+                return;
+            }
+            resolve();
+        });
+    });
+}
+
+function isHealthcheckPath(pathname: string, configuredPath: string): boolean {
+    return pathname === configuredPath || pathname === '/health' || pathname === '/healthz';
 }
 
 export { applyCors, getRequestUrl, sendJson };
