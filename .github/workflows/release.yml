@@ -16,8 +16,8 @@ jobs:
         name: Publish npm package with Trusted Publishing
         runs-on: ubuntu-latest
         steps:
-            - uses: actions/checkout@v4
-            - uses: actions/setup-node@v4
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
               with:
                   node-version: "24"
                   cache: "npm"
@@ -27,39 +27,23 @@ jobs:
             - run: npm run build
             - run: npm run test:coverage
             - run: npm audit --omit=dev
+            - run: npm audit
             - run: npm publish --provenance --access public
 
     mcp-registry:
         name: Publish Official MCP Registry manifest
         runs-on: ubuntu-latest
         needs: npm
+        permissions:
+            contents: read
+            id-token: write
         steps:
-            - uses: actions/checkout@v4
+            - uses: actions/checkout@v7
             - name: Install mcp-publisher
               run: |
                   curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
                   sudo mv mcp-publisher /usr/local/bin/
+            - name: Authenticate to MCP Registry
+              run: mcp-publisher login github-oidc
             - name: Publish to MCP Registry
               run: mcp-publisher publish
-
-    docker:
-        name: Build and push Docker image
-        runs-on: ubuntu-latest
-        steps:
-            - uses: actions/checkout@v4
-            - uses: docker/setup-qemu-action@v3
-            - uses: docker/setup-buildx-action@v3
-            - uses: docker/login-action@v3
-              with:
-                  registry: ghcr.io
-                  username: ${{ github.actor }}
-                  password: ${{ secrets.GITHUB_TOKEN }}
-            - uses: docker/build-push-action@v6
-              with:
-                  context: .
-                  file: Dockerfile
-                  push: true
-                  platforms: linux/amd64,linux/arm64
-                  tags: |
-                      ghcr.io/migueltvms/tplink-omada-mcp:latest
-                      ghcr.io/migueltvms/tplink-omada-mcp:${{ github.ref_name }}

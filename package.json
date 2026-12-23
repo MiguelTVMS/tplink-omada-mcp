@@ -28,7 +28,7 @@
         "docker:push": "docker push ghcr.io/migueltvms/tplink-omada-mcp:latest",
         "prepare": "husky",
         "symlinks:fix": "bash scripts/fix-symlinks.sh",
-        "symlinks:check": "bash -e -c \"for l in AGENTS.md .github/copilot-instructions.md .github/AGENTS.md; do [ -L $l ] || { echo ❌ $l missing; exit 1; }; done && echo ✅ symlinks OK\""
+        "symlinks:check": "bash scripts/check-symlinks.sh"
     },
     "keywords": ["mcp", "model-context-protocol", "tp-link", "omada", "homelab", "wifi", "network"],
     "engines": {
@@ -56,7 +56,6 @@
     },
     "devDependencies": {
         "@biomejs/biome": "^2.6.12",
-        "@modelcontextprotocol/inspector": "^0.21.1",
         "@types/node": "^24.10.0",
         "@vitest/coverage-v8": "^5.1.2",
         "husky": "^9.1.7",

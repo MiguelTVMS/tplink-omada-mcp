@@ -6,34 +6,34 @@ Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It 
 
 ## What changed in v1.0.0
 
-v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now exposes a compact set of intent-driven read-only tools instead of 328 endpoint wrappers. Write operations are deferred.
+v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now exposes 12 intent-driven read-only tools instead of hundreds of endpoint wrappers. Write operations are deferred.
 
-See [docs/capability-map.md](docs/capability-map.md) for the paired access tree and tool-to-API tree.
+See [docs/capability-map.md](docs/capability-map.md) for the paired access tree and tool-to-API tree, and [docs/known-behaviors.md](docs/known-behaviors.md) for controller-version notes.
 
 ## Tools
 
-| Tool                 | Toolset        | Purpose                                                     |
-| -------------------- | -------------- | ----------------------------------------------------------- |
-| `omada_list_sites`   | `sites`        | List sites, including MSP site discovery                    |
-| `omada_get_site`     | `sites`        | Site detail by name or ID                                   |
-| `omada_overview`     | `sites`        | Controller version, sites, device/client health, WAN status |
-| `omada_list_devices` | `devices`      | List APs, switches, and gateways                            |
-| `omada_get_device`   | `devices`      | Device detail by name, IP, or MAC                           |
-| `omada_find_clients` | `clients`      | Search clients by name, IP, or MAC                          |
-| `omada_get_client`   | `clients`      | Client detail and recent connections                        |
-| `omada_wifi`         | `wifi`         | SSIDs, WLAN groups, bands, security, channels               |
-| `omada_network`      | `network`      | LANs, VLANs, DHCP reservations, DNS rules                   |
-| `omada_wan`          | `wan`          | WAN links, ISP load, speed tests, port forwards             |
-| `omada_events`       | `events`       | Recent alerts and events                                    |
-| `omada_troubleshoot` | `troubleshoot` | Read-only diagnosis for one device or client                |
+| Tool                 | Toolset        | Purpose                                                                                          |
+| -------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
+| `omada_list_sites`   | `sites`        | List controller sites, names, and IDs, including MSP site discovery                              |
+| `omada_get_site`     | `sites`        | Get one site by name or ID, including region, timezone, and scenario                             |
+| `omada_overview`     | `sites`        | Controller version, sites, device/client health counts, EAP/gateway inventory, and WAN status    |
+| `omada_list_devices` | `devices`      | List adopted EAPs, switches, and gateways with status, model, firmware, uptime, and resource use |
+| `omada_get_device`   | `devices`      | Get one EAP, switch, or gateway by name, IP, or MAC                                              |
+| `omada_find_clients` | `clients`      | Find connected or known clients by name, IP, MAC, SSID, or signal                                |
+| `omada_get_client`   | `clients`      | Get one client by name, IP, or MAC, including SSID, signal, and recent connections               |
+| `omada_wifi`         | `wifi`         | SSIDs, WLAN groups, bands, security mode, client counts, channels, and guest networks            |
+| `omada_network`      | `network`      | LAN, VLAN, DHCP reservations, and DNS rules                                                      |
+| `omada_wan`          | `wan`          | WAN link status, gateway ISP load, recent speed tests, and port forwarding rules                 |
+| `omada_events`       | `events`       | Recent site alerts and System, Device, or Client events                                          |
+| `omada_troubleshoot` | `troubleshoot` | Read-only diagnosis for one device or client                                                     |
 
-Every tool accepts optional `site` (name or ID) and, where useful, `detail: "summary" \| "full"`. If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted.
+Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`.
 
-Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default) and `home`.
+Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default) and `home`. Both presets currently enable every Tier 1 domain.
 
 ## Compatibility
 
-- **Omada Controller 6.3+** is required for OAuth2 Client Credentials.
+- **Omada Controller 6.3+** is required for OAuth2 Client Credentials (`OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`).
 - **Omada Controller 6.4+** is required for Static API Keys (`OMADA_API_KEY=AK-...`). On 6.3 controllers an API key typically fails with error `-44112`.
 - Some endpoints are version-dependent. For example, gateway `speed-test-result` is unavailable on 6.3 and is reported as a structured warning instead of a raw error payload.
 
@@ -46,7 +46,7 @@ Two Omada Open API modes are supported:
 1. **Static API Key** (recommended on Omada Controller 6.4+): set `OMADA_API_KEY=AK-...`
 2. **OAuth2 Client Credentials**: set `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET` (supported on 6.3+)
 
-TLS verification is on by default. For a self-signed home controller, set `OMADA_CA_CERT_PATH` instead of disabling verification. The custom CA PEM is appended to Node's built-in `tls.rootCertificates`, so public TLS certificates continue to verify. If verification fails, the server reports the TLS error code and suggests `OMADA_CA_CERT_PATH` or `OMADA_STRICT_SSL=false` for local testing.
+TLS verification is on by default (`OMADA_STRICT_SSL=true`). For a self-signed home controller, set `OMADA_CA_CERT_PATH` instead of disabling verification. The custom CA PEM is appended to Node's built-in `tls.rootCertificates`, so public TLS certificates continue to verify. If verification fails, the server reports the TLS error code and suggests `OMADA_CA_CERT_PATH` or `OMADA_STRICT_SSL=false` for local testing.
 
 ### MSP-mode controllers
 
@@ -66,7 +66,7 @@ Local desktop MCP clients should use stdio, which is the default:
 npx -y tplink-omada-mcp
 ```
 
-Example Claude Desktop / Cursor config:
+Example Claude Desktop, Cursor, and Claude Code config:
 
 ```json
 {
@@ -85,6 +85,14 @@ Example Claude Desktop / Cursor config:
 }
 ```
 
+Typical config locations:
+
+- Claude Desktop: `claude_desktop_config.json`
+- Cursor: `.cursor/mcp.json` or the Cursor MCP settings UI
+- Claude Code: `.mcp.json` in the project, or the user-level Claude Code MCP config
+
+On Omada Controller 6.3, replace `OMADA_API_KEY` with `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
+
 Optional flags:
 
 ```bash
@@ -94,7 +102,7 @@ npx -y tplink-omada-mcp --help
 
 ## Authenticated Streamable HTTP
 
-HTTP mode requires `MCP_HTTP_AUTH_TOKEN`. CORS is off by default. Enable it with `MCP_TRANSPORT=http`, `MCP_SERVER_USE_HTTP=true`, or `--http`.
+HTTP mode requires `MCP_HTTP_AUTH_TOKEN`. CORS is off by default. Enable HTTP with `MCP_TRANSPORT=http`, `MCP_SERVER_USE_HTTP=true`, or `--http`.
 
 ```bash
 MCP_TRANSPORT=http \
@@ -105,15 +113,22 @@ OMADA_API_KEY=AK-your-api-key \
 npx -y tplink-omada-mcp
 ```
 
-Send `Authorization: Bearer <MCP_HTTP_AUTH_TOKEN>` to `/mcp`. Sessions are capped and idle sessions are evicted. The health endpoint is `/health`.
+Send `Authorization: Bearer <MCP_HTTP_AUTH_TOKEN>` to `/mcp`. Sessions are capped (`MCP_HTTP_MAX_SESSIONS`, default `32`) and idle sessions are evicted (`MCP_HTTP_SESSION_IDLE_TIMEOUT_MS`, default `1800000`). The unauthenticated health endpoint is `/health`. `/healthz` remains accepted.
+
+Default HTTP bind address is `127.0.0.1`. `MCP_HTTP_HOST` is accepted as an alias for `MCP_HTTP_BIND_ADDR`.
 
 ## Docker (HTTP only)
 
 The container image always runs Streamable HTTP. It rejects `MCP_TRANSPORT=stdio`, binds `0.0.0.0:3000`, and requires `MCP_HTTP_AUTH_TOKEN`.
 
 ```bash
+docker pull ghcr.io/migueltvms/tplink-omada-mcp:latest
+# or: docker pull jmtvms/tplink-omada-mcp:latest
+
 docker run --rm -p 3000:3000 \
-  --env-file .env \
+  -e OMADA_BASE_URL=https://omada-controller.local:8043 \
+  -e OMADA_OMADAC_ID=your-omadac-id \
+  -e OMADA_API_KEY=AK-your-api-key \
   -e MCP_HTTP_AUTH_TOKEN=replace-with-a-long-random-token \
   ghcr.io/migueltvms/tplink-omada-mcp:latest
 ```
@@ -122,19 +137,55 @@ Health checks use Node's built-in `fetch` against `/health`. See [README.Docker.
 
 ## Configuration
 
-See [`.env.example`](.env.example) for the full list. Required values:
+See [`.env.example`](.env.example) for a copy-paste template. Values below match `src/config.ts`.
 
-- `OMADA_BASE_URL`
-- `OMADA_OMADAC_ID`
-- `OMADA_API_KEY` **or** `OMADA_CLIENT_ID` + `OMADA_CLIENT_SECRET`
+### Omada client
+
+| Variable              | Required      | Default | Notes                                                                                                                                |
+| --------------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `OMADA_BASE_URL`      | yes           | —       | Controller base URL, for example `https://omada-controller.local:8043`                                                               |
+| `OMADA_OMADAC_ID`     | yes           | —       | Controller or customer Omada ID                                                                                                      |
+| `OMADA_MSP_ID`        | no            | —       | MSP ID for MSP-mode controllers                                                                                                      |
+| `OMADA_API_KEY`       | one auth mode | —       | Static API key starting with `AK-`. Recommended on 6.4+                                                                              |
+| `OMADA_CLIENT_ID`     | one auth mode | —       | OAuth2 client ID. Required with `OMADA_CLIENT_SECRET` when no API key is set                                                         |
+| `OMADA_CLIENT_SECRET` | one auth mode | —       | OAuth2 client secret                                                                                                                 |
+| `OMADA_SITE_ID`       | no            | —       | Default site name or ID                                                                                                              |
+| `OMADA_STRICT_SSL`    | no            | `true`  | Set `false` only for local testing                                                                                                   |
+| `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                    |
+| `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                 |
+| `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot` |
+
+Provide `OMADA_API_KEY`, or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
+
+### MCP server
+
+| Variable                           | Required             | Default               | Notes                                                             |
+| ---------------------------------- | -------------------- | --------------------- | ----------------------------------------------------------------- |
+| `MCP_TRANSPORT`                    | no                   | `stdio`               | `stdio` or `http`                                                 |
+| `MCP_SERVER_USE_HTTP`              | no                   | `false`               | Legacy alias for HTTP mode                                        |
+| `MCP_REQUIRE_HTTP`                 | no                   | `false`               | Container images set this so stdio is rejected                    |
+| `MCP_SERVER_LOG_LEVEL`             | no                   | `info`                | `debug`, `info`, `warn`, `error`, or `silent`                     |
+| `MCP_SERVER_LOG_FORMAT`            | no                   | `plain`               | `plain`, `json`, or `gcp-json`                                    |
+| `MCP_HTTP_AUTH_TOKEN`              | when HTTP is enabled | —                     | Bearer token for `/mcp`                                           |
+| `MCP_HTTP_PORT`                    | no                   | `3000`                | HTTP listen port                                                  |
+| `MCP_HTTP_BIND_ADDR`               | no                   | `127.0.0.1`           | IPv4 or IPv6 bind address                                         |
+| `MCP_HTTP_HOST`                    | no                   | —                     | Alias for `MCP_HTTP_BIND_ADDR`                                    |
+| `MCP_HTTP_PATH`                    | no                   | `/mcp`                | Streamable HTTP endpoint                                          |
+| `MCP_HTTP_ENABLE_HEALTHCHECK`      | no                   | `true`                | Enables the health endpoint                                       |
+| `MCP_HTTP_HEALTHCHECK_PATH`        | no                   | `/health`             | `/healthz` is also accepted                                       |
+| `MCP_HTTP_ALLOW_CORS`              | no                   | `false`               | Enable CORS for browser clients                                   |
+| `MCP_HTTP_ALLOWED_ORIGINS`         | no                   | `127.0.0.1,localhost` | Comma-separated origins. Do not use `*` outside local development |
+| `MCP_HTTP_MAX_SESSIONS`            | no                   | `32`                  | Maximum concurrent Streamable HTTP sessions                       |
+| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS` | no                   | `1800000`             | Idle session TTL in milliseconds (30 minutes)                     |
 
 ## Migration from v0.15.0
 
-- Tool names changed from 1:1 operation IDs (`listSites`, `getDevice`, ...) to the intent tools above
+- Tool names changed from 1:1 operation IDs (`listSites`, `getDevice`, ...) to the 12 intent tools above
 - `customHeaders` was removed
 - ngrok support was removed
 - HTTP mode now requires a bearer token
 - Category filters (`OMADA_TOOL_CATEGORIES`) were replaced by `OMADA_TOOLSETS`
+- Legacy names such as `OMADA_URL` and `OMADA_ID` are not accepted; use `OMADA_BASE_URL` and `OMADA_OMADAC_ID`
 
 ## Development
 
@@ -146,6 +197,8 @@ npm run test:coverage
 ```
 
 Never point tests or local experiments at a live controller. The test suite uses mocked HTTP only.
+
+Canonical contributor instructions live in [AGENTS.md](AGENTS.md).
 
 ## License
 

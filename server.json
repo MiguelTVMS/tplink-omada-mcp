@@ -20,7 +20,9 @@
                 { "name": "OMADA_OMADAC_ID", "description": "Omada ID or customer ID", "isRequired": true },
                 { "name": "OMADA_API_KEY", "description": "Static API key (AK-...)", "isRequired": false, "isSecret": true },
                 { "name": "OMADA_CLIENT_ID", "description": "OAuth2 client ID", "isRequired": false },
-                { "name": "OMADA_CLIENT_SECRET", "description": "OAuth2 client secret", "isRequired": false, "isSecret": true }
+                { "name": "OMADA_CLIENT_SECRET", "description": "OAuth2 client secret", "isRequired": false, "isSecret": true },
+                { "name": "OMADA_TOOLSETS", "description": "Optional toolset filter or preset", "isRequired": false },
+                { "name": "OMADA_CA_CERT_PATH", "description": "Optional custom CA certificate path", "isRequired": false }
             ]
         }
     ]

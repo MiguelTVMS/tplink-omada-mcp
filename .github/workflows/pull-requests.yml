@@ -9,9 +9,13 @@ on:
             - "src/**"
             - "tests/**"
             - "scripts/**"
+            - "docs/**"
             - "*.json"
             - "*.ts"
             - "*.md"
+            - ".env.example"
+            - "Dockerfile"
+            - ".dockerignore"
             - ".github/workflows/*.yml"
 
 concurrency:
@@ -28,10 +32,10 @@ jobs:
 
         steps:
             - name: Checkout repository
-              uses: actions/checkout@v4
+              uses: actions/checkout@v7
 
             - name: Set up Node.js
-              uses: actions/setup-node@v4
+              uses: actions/setup-node@v7
               with:
                   node-version: "24"
                   cache: "npm"
@@ -78,29 +82,15 @@ jobs:
               id: audit
               run: npm audit --omit=dev
 
+            - name: Audit all dependencies
+              run: npm audit
+
             - name: Check AI instruction symlinks
               id: symlinks
-              run: |
-                  FAIL=0
-                  for link in AGENTS.md .github/copilot-instructions.md .github/AGENTS.md; do
-                    if [ ! -L "$link" ]; then
-                      echo "❌ $link is missing or not a symlink"
-                      FAIL=1
-                    else
-                      target=$(readlink "$link")
-                      resolved=$(realpath "$link" 2>/dev/null || true)
-                      if [ ! -f "$resolved" ]; then
-                        echo "❌ $link -> $target (broken — target does not exist)"
-                        FAIL=1
-                      else
-                        echo "✅ $link -> $target"
-                      fi
-                    fi
-                  done
-                  exit $FAIL
+              run: npm run symlinks:check
 
             - name: Upload coverage reports
-              uses: actions/upload-artifact@v4
+              uses: actions/upload-artifact@v7
               if: always()
               with:
                   name: coverage-report
