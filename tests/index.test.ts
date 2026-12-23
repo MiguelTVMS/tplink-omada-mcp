@@ -40,11 +40,11 @@ describe('index', () => {
             strictSsl: true,
             requestTimeout: 1000,
             startupWarnings: ['warn'],
+            toolsets: ['sites'],
         });
-        await import('../src/index.js');
-        await vi.waitFor(() => {
-            expect(startStdioServer).toHaveBeenCalled();
-        });
+        const { main } = await import('../src/index.js');
+        await main([]);
+        expect(startStdioServer).toHaveBeenCalled();
     });
 
     it('starts HTTP mode', async () => {
@@ -58,11 +58,20 @@ describe('index', () => {
             strictSsl: true,
             requestTimeout: 1000,
             startupWarnings: [],
+            toolsets: ['wifi'],
         });
-        await import('../src/index.js');
-        await vi.waitFor(() => {
-            expect(startHttpServer).toHaveBeenCalled();
-        });
+        const { main } = await import('../src/index.js');
+        await main(['--http']);
+        expect(startHttpServer).toHaveBeenCalled();
+    });
+
+    it('prints help without loading configuration', async () => {
+        const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+        const { main } = await import('../src/index.js');
+        await main(['--help']);
+        expect(stdout).toHaveBeenCalled();
+        expect(loadConfigFromEnv).not.toHaveBeenCalled();
+        stdout.mockRestore();
     });
 
     it('writes startup failures to stderr', async () => {
@@ -70,10 +79,21 @@ describe('index', () => {
         loadConfigFromEnv.mockImplementation(() => {
             throw new Error('bad config');
         });
-        await import('../src/index.js');
-        await vi.waitFor(() => {
-            expect(stderr).toHaveBeenCalled();
+        const { runCli } = await import('../src/index.js');
+        await runCli([]);
+        expect(stderr).toHaveBeenCalled();
+        expect(process.exitCode).toBe(1);
+        stderr.mockRestore();
+    });
+
+    it('writes non-error startup failures to stderr', async () => {
+        const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        loadConfigFromEnv.mockImplementation(() => {
+            throw 'bad config';
         });
+        const { runCli } = await import('../src/index.js');
+        await runCli([]);
+        expect(stderr).toHaveBeenCalled();
         stderr.mockRestore();
     });
 });

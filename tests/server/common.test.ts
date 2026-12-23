@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createServer, toToolError, toToolResult, wrapToolHandler } from '../../src/server/common.js';
+import { createServer, getServerInstructions, toToolError, toToolResult, wrapToolHandler } from '../../src/server/common.js';
+import { SERVER_INSTRUCTIONS } from '../../src/tools/catalog.js';
 
 describe('server common', () => {
     it('serializes structured results and errors', () => {
@@ -28,6 +29,8 @@ describe('server common', () => {
             throw new Error('Device "nope" was not found on site Home.');
         });
         await expect(missing({})).resolves.toMatchObject({ isError: true });
-        expect(createServer()).toBeDefined();
+        const server = createServer();
+        expect(server).toBeDefined();
+        expect(getServerInstructions(server)).toBe(SERVER_INSTRUCTIONS);
     });
 });

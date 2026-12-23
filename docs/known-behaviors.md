@@ -7,7 +7,7 @@
 | OAuth2 Client Credentials (`OMADA_CLIENT_ID` / `OMADA_CLIENT_SECRET`) | Omada Controller **6.3+** |
 | Static API Key (`OMADA_API_KEY=AK-...`)                               | Omada Controller **6.4+** |
 
-Omada 6.3 predates Static API Key support. If an `AK-` key is used against a 6.3 controller, the API commonly returns error `-44112` (`The access token has expired...`). The server adds a hint that Static API Keys require 6.4+ and that the key should be verified.
+Omada 6.3 predates Static API Key support. If an `AK-` key is used against a 6.3 controller, the API commonly returns error `-44112`. The server replaces the misleading controller token-expiry text with a 6.4+ Static API Key hint.
 
 ## Version-dependent endpoints
 

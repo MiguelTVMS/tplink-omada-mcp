@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
+import { SERVER_INSTRUCTIONS } from '../tools/catalog.js';
 import { isExpectedUserError, looksLikeHtml, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
 
@@ -66,10 +67,19 @@ export function wrapToolHandler<Args>(name: string, handler: (args: Args) => Pro
 }
 
 export function createServer(): McpServer {
-    return new McpServer({
-        name: 'tplink-omada-mcp',
-        version: '1.0.0',
-    });
+    return new McpServer(
+        {
+            name: 'tplink-omada-mcp',
+            version: '1.0.0',
+        },
+        {
+            instructions: SERVER_INSTRUCTIONS,
+        }
+    );
+}
+
+export function getServerInstructions(server: McpServer): string | undefined {
+    return (server.server as unknown as { _instructions?: string })._instructions;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

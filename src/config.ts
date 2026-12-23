@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 
 import { z } from 'zod';
 
+import type { CliOptions } from './cli.js';
+import { parseToolsets, type ToolsetDomain } from './tools/toolsets.js';
 import { isValidBindAddress, isValidOrigin } from './utils/config-validations.js';
 
 function emptyToUndefined(value: unknown): unknown {
@@ -80,6 +82,8 @@ export interface EnvironmentConfig extends OmadaConnectionConfig {
     logLevel: 'debug' | 'info' | 'warn' | 'error' | 'silent';
     logFormat: 'plain' | 'json' | 'gcp-json';
     useHttp: boolean;
+    requireHttp: boolean;
+    toolsets: ToolsetDomain[];
     httpPort: number;
     httpBindAddr: string;
     httpPath: string;
@@ -108,8 +112,12 @@ const envSchema = z
         logLevel: z.preprocess(emptyToUndefined, z.enum(['debug', 'info', 'warn', 'error', 'silent']).optional().default('info')),
         logFormat: z.preprocess(emptyToUndefined, z.enum(['plain', 'json', 'gcp-json']).optional().default('plain')),
         useHttp: booleanStringSchema(false),
+        transport: optionalEnvString('MCP_TRANSPORT'),
+        requireHttp: booleanStringSchema(false),
+        toolsets: optionalEnvString('OMADA_TOOLSETS'),
         httpPort: numericStringSchema,
         httpBindAddr: optionalEnvString('MCP_HTTP_BIND_ADDR'),
+        httpHost: optionalEnvString('MCP_HTTP_HOST'),
         httpPath: optionalEnvString('MCP_HTTP_PATH'),
         httpEnableHealthcheck: booleanStringSchema(true),
         httpHealthcheckPath: optionalEnvString('MCP_HTTP_HEALTHCHECK_PATH'),
@@ -139,19 +147,45 @@ const envSchema = z
             });
         }
 
-        if (data.useHttp && !data.httpAuthToken) {
+        if (data.transport && data.transport !== 'stdio' && data.transport !== 'http') {
             ctx.addIssue({
                 code: 'custom',
-                message: 'MCP_HTTP_AUTH_TOKEN is required when MCP_SERVER_USE_HTTP=true',
+                message: 'MCP_TRANSPORT must be stdio or http',
+                path: ['transport'],
+            });
+        }
+
+        const httpEnabled = data.transport === 'http' || (data.transport !== 'stdio' && data.useHttp);
+        if (httpEnabled && !data.httpAuthToken) {
+            ctx.addIssue({
+                code: 'custom',
+                message: 'MCP_HTTP_AUTH_TOKEN is required when HTTP transport is enabled',
                 path: ['httpAuthToken'],
             });
         }
 
-        if (data.httpBindAddr && !isValidBindAddress(data.httpBindAddr)) {
+        if (data.requireHttp && !httpEnabled) {
             ctx.addIssue({
                 code: 'custom',
-                message: 'MCP_HTTP_BIND_ADDR must be a valid IPv4 or IPv6 address',
+                message: 'This container image only supports HTTP transport. Unset MCP_TRANSPORT=stdio and keep MCP_TRANSPORT=http.',
+                path: ['requireHttp'],
+            });
+        }
+
+        const bindAddr = data.httpBindAddr ?? data.httpHost;
+        if (bindAddr && !isValidBindAddress(bindAddr)) {
+            ctx.addIssue({
+                code: 'custom',
+                message: 'MCP_HTTP_BIND_ADDR / MCP_HTTP_HOST must be a valid IPv4 or IPv6 address',
                 path: ['httpBindAddr'],
+            });
+        }
+
+        if (httpEnabled && bindAddr && !isLoopbackAddress(bindAddr) && !data.httpAuthToken) {
+            ctx.addIssue({
+                code: 'custom',
+                message: 'MCP_HTTP_AUTH_TOKEN is required when binding a non-loopback address',
+                path: ['httpAuthToken'],
             });
         }
 
@@ -190,8 +224,12 @@ const ENV_FIELD_NAMES: Record<string, string> = {
     logLevel: 'MCP_SERVER_LOG_LEVEL',
     logFormat: 'MCP_SERVER_LOG_FORMAT',
     useHttp: 'MCP_SERVER_USE_HTTP',
+    transport: 'MCP_TRANSPORT',
+    requireHttp: 'MCP_REQUIRE_HTTP',
+    toolsets: 'OMADA_TOOLSETS',
     httpPort: 'MCP_HTTP_PORT',
     httpBindAddr: 'MCP_HTTP_BIND_ADDR',
+    httpHost: 'MCP_HTTP_HOST',
     httpPath: 'MCP_HTTP_PATH',
     httpEnableHealthcheck: 'MCP_HTTP_ENABLE_HEALTHCHECK',
     httpHealthcheckPath: 'MCP_HTTP_HEALTHCHECK_PATH',
@@ -218,7 +256,25 @@ function readCaCert(path: string | undefined): string | undefined {
     return readFileSync(path, 'utf8');
 }
 
-export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): EnvironmentConfig {
+const EMPTY_SENSITIVE_VARS = ['OMADA_CLIENT_ID', 'OMADA_CLIENT_SECRET', 'OMADA_API_KEY'] as const;
+
+function collectEmptySensitiveVarErrors(env: NodeJS.ProcessEnv): string[] {
+    const errors: string[] = [];
+    for (const name of EMPTY_SENSITIVE_VARS) {
+        const value = env[name];
+        if (typeof value === 'string' && value.trim().length === 0) {
+            errors.push(`${name} is set but empty`);
+        }
+    }
+    return errors;
+}
+
+function isLoopbackAddress(value: string): boolean {
+    return value === '127.0.0.1' || value === '::1' || value === '0:0:0:0:0:0:0:1';
+}
+
+export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Partial<Pick<CliOptions, 'http' | 'toolsets'>> = {}): EnvironmentConfig {
+    const emptyErrors = collectEmptySensitiveVarErrors(env);
     const parsed = envSchema.safeParse({
         baseUrl: env.OMADA_BASE_URL,
         omadacId: env.OMADA_OMADAC_ID,
@@ -232,9 +288,13 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
         requestTimeout: env.OMADA_TIMEOUT,
         logLevel: env.MCP_SERVER_LOG_LEVEL,
         logFormat: env.MCP_SERVER_LOG_FORMAT,
-        useHttp: env.MCP_SERVER_USE_HTTP,
+        useHttp: cli.http ? 'true' : env.MCP_SERVER_USE_HTTP,
+        transport: cli.http ? 'http' : env.MCP_TRANSPORT,
+        requireHttp: env.MCP_REQUIRE_HTTP,
+        toolsets: cli.toolsets ?? env.OMADA_TOOLSETS,
         httpPort: env.MCP_HTTP_PORT,
         httpBindAddr: env.MCP_HTTP_BIND_ADDR,
+        httpHost: env.MCP_HTTP_HOST,
         httpPath: env.MCP_HTTP_PATH,
         httpEnableHealthcheck: env.MCP_HTTP_ENABLE_HEALTHCHECK,
         httpHealthcheckPath: env.MCP_HTTP_HEALTHCHECK_PATH,
@@ -245,9 +305,16 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
         httpSessionIdleTimeoutMs: env.MCP_HTTP_SESSION_IDLE_TIMEOUT_MS,
     });
 
-    if (!parsed.success) {
-        const messages = parsed.error.issues.map((issue) => formatConfigIssue(issue));
+    if (!parsed.success || emptyErrors.length > 0) {
+        const messages = [...emptyErrors, ...(parsed.success ? [] : parsed.error.issues.map((issue) => formatConfigIssue(issue)))];
         throw new Error(`Invalid environment configuration:\n${messages.join('\n')}`);
+    }
+
+    let toolsets: ToolsetDomain[];
+    try {
+        toolsets = parseToolsets(parsed.data.toolsets);
+    } catch (error) {
+        throw new Error(`Invalid environment configuration:\n${error instanceof Error ? error.message : String(error)}`);
     }
 
     const warnings: string[] = [];
@@ -273,12 +340,14 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env): Environ
         requestTimeout: parsed.data.requestTimeout ?? 30_000,
         logLevel: parsed.data.logLevel,
         logFormat: parsed.data.logFormat,
-        useHttp: parsed.data.useHttp,
+        useHttp: cli.http === true || parsed.data.transport === 'http' || (parsed.data.transport !== 'stdio' && parsed.data.useHttp),
+        requireHttp: parsed.data.requireHttp,
+        toolsets,
         httpPort: parsed.data.httpPort ?? 3000,
-        httpBindAddr: parsed.data.httpBindAddr ?? '127.0.0.1',
+        httpBindAddr: parsed.data.httpBindAddr ?? parsed.data.httpHost ?? '127.0.0.1',
         httpPath: parsed.data.httpPath ?? '/mcp',
         httpEnableHealthcheck: parsed.data.httpEnableHealthcheck,
-        httpHealthcheckPath: parsed.data.httpHealthcheckPath ?? '/healthz',
+        httpHealthcheckPath: parsed.data.httpHealthcheckPath ?? '/health',
         httpAllowCors: parsed.data.httpAllowCors,
         httpAllowedOrigins,
         httpAuthToken: parsed.data.httpAuthToken,

@@ -29,14 +29,17 @@ Reference `.env.example`. Primary variables:
 - `OMADA_STRICT_SSL` (default: `true`)
 - `OMADA_CA_CERT_PATH` (optional) — custom CA for self-signed controllers; appended to Node `tls.rootCertificates`
 - `OMADA_TIMEOUT` (default: `30000`)
+- `OMADA_TOOLSETS` (optional) — comma-separated domains aligned with `docs/capability-map.md`: `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, plus presets `all` (default) and `home`
 
 ### MCP Server Configuration
 
 - `MCP_SERVER_LOG_LEVEL` (default: `info`)
 - `MCP_SERVER_LOG_FORMAT` (default: `plain`)
-- `MCP_SERVER_USE_HTTP` (default: `false`)
+- `MCP_TRANSPORT` (`stdio` default, or `http`)
+- `MCP_SERVER_USE_HTTP` (default: `false`; legacy alias for HTTP mode)
+- `MCP_REQUIRE_HTTP` (default: `false`; container images set this so stdio is rejected)
 - `MCP_HTTP_AUTH_TOKEN` (required when HTTP is enabled)
-- `MCP_HTTP_PORT`, `MCP_HTTP_BIND_ADDR`, `MCP_HTTP_PATH`
+- `MCP_HTTP_PORT`, `MCP_HTTP_BIND_ADDR` / `MCP_HTTP_HOST`, `MCP_HTTP_PATH`
 - `MCP_HTTP_ALLOW_CORS` (default: `false`)
 - `MCP_HTTP_ALLOWED_ORIGINS` (default: `127.0.0.1,localhost`)
 - `MCP_HTTP_MAX_SESSIONS` (default: `32`)
@@ -50,6 +53,9 @@ Reference `.env.example`. Primary variables:
 - `src/omadaClient/` — HTTP, auth, request, and intent-level client methods
 - `src/server/` — stdio and authenticated Streamable HTTP
 - `src/tools/index.ts` — Tier 1 read-only tools
+- `src/tools/catalog.ts` — tool names, descriptions, capability paths, and MCP instructions
+- `src/tools/toolsets.ts` — `OMADA_TOOLSETS` parsing and presets
+- `docs/capability-map.md` — paired ASCII access tree and tool-to-API tree
 - `src/utils/logger.ts` — central logger
 - `tests/` — offline tests with mocked HTTP
 
@@ -58,6 +64,7 @@ Reference `.env.example`. Primary variables:
 - Use Vitest. All tests must be 100% offline with mocked HTTP.
 - **Never contact `omada.miguel.ms` or any live Omada controller or home network device.**
 - Run `npm run test:coverage`. Thresholds are 90% lines/statements/functions/branches, including HTTP transport, auth, and request layers.
+- Keep `docs/capability-map.md` aligned with the registered tools. `tests/capability-map.test.ts` fails if a tool or implemented capability drifts.
 - Coverage exclusions for `omadaClient/index.ts`, `server/http.ts`, `server/stream.ts`, and `omadaClient/request.ts` are not allowed.
 
 ## API Validation Before Implementation (MANDATORY)
@@ -70,6 +77,7 @@ Before implementing any Omada call:
     - Per-endpoint JSON: `https://omada-northbound-docs.tplinkcloud.com/api/documents/by-doc/doc_oc_software_network_6.5.0/operations/{operationId}.json`
 2. Prefer `/openapi/v1/...` plus the documented `api-version` header over legacy `/openapi/v2/` paths.
 3. Never guess routes or parameter names.
+4. Update `docs/capability-map.md` whenever any tool, capability, or Omada endpoint is added, changed, or removed. The drift-check test compares that file with the live registered MCP tool catalog.
 
 ## AI Instruction Files
 

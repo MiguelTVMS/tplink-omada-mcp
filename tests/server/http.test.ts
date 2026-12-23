@@ -22,7 +22,7 @@ const config = {
     httpBindAddr: '127.0.0.1',
     httpPath: '/mcp',
     httpEnableHealthcheck: true,
-    httpHealthcheckPath: '/healthz',
+    httpHealthcheckPath: '/health',
     httpAllowCors: true,
     httpAllowedOrigins: ['localhost', '127.0.0.1'],
     httpAuthToken: 'token',
@@ -41,7 +41,7 @@ async function listen(serverConfig: EnvironmentConfig = config): Promise<{ port:
         close: async () =>
             await new Promise<void>((resolve) => {
                 server.close(() => resolve());
-            }),
+            }).catch(() => undefined),
     };
 }
 
@@ -49,8 +49,10 @@ describe('HTTP server', () => {
     it('serves health, rejects unauthorized MCP calls, and accepts authorized requests', async () => {
         const server = await listen();
         try {
-            const health = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+            const health = await fetch(`http://127.0.0.1:${server.port}/health`);
             expect(health.status).toBe(200);
+            const legacyHealth = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+            expect(legacyHealth.status).toBe(200);
 
             const unauthorized = await fetch(`http://127.0.0.1:${server.port}/mcp`, { method: 'POST', body: '{}' });
             expect(unauthorized.status).toBe(401);
@@ -114,7 +116,7 @@ describe('HTTP server', () => {
         });
         const server = await listen({ ...config, httpEnableHealthcheck: false, httpAllowCors: false });
         try {
-            const health = await fetch(`http://127.0.0.1:${server.port}/healthz`);
+            const health = await fetch(`http://127.0.0.1:${server.port}/health`);
             expect(health.status).toBe(404);
             const failed = await fetch(`http://127.0.0.1:${server.port}/mcp`, {
                 method: 'POST',
@@ -132,8 +134,27 @@ describe('HTTP server', () => {
                 body: '{}',
             });
             expect(partial.status).toBe(200);
+            const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
             process.emit('SIGTERM');
+            await vi.waitFor(() => {
+                expect(exit).toHaveBeenCalledWith(0);
+            });
+            exit.mockRestore();
         } finally {
+            await server.close();
+        }
+    });
+
+    it('shuts down cleanly on SIGINT after closing the HTTP server', async () => {
+        const server = await listen();
+        const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+        try {
+            process.emit('SIGINT');
+            await vi.waitFor(() => {
+                expect(exit).toHaveBeenCalledWith(0);
+            });
+        } finally {
+            exit.mockRestore();
             await server.close();
         }
     });

@@ -1,7 +1,13 @@
 node_modules
 dist
 .git
+.github
 .vscode
+.devcontainer
+.husky
+.claude
+coverage
+tests
 .env
 .env.*
 Dockerfile

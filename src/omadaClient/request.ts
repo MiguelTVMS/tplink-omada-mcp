@@ -147,7 +147,7 @@ export class RequestHandler {
     private formatApiError(response: OmadaApiResponse<unknown>): string {
         const sanitized = sanitizeErrorText(response.msg, 'Omada API request failed');
         if (this.config.authMode === 'api-key' && response.errorCode === API_KEY_EXPIRED_CODE) {
-            return `${sanitized}. Static API Keys require Omada Controller 6.4+. Verify the key is valid, or use OMADA_CLIENT_ID and OMADA_CLIENT_SECRET on 6.3 controllers.`;
+            return 'Static API Keys require Omada Controller 6.4+. Verify the key is valid, or use OMADA_CLIENT_ID and OMADA_CLIENT_SECRET on 6.3 controllers.';
         }
         return sanitized;
     }

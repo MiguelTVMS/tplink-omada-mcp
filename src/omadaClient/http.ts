@@ -3,6 +3,7 @@ import { rootCertificates } from 'node:tls';
 import { Agent, type RequestInit as UndiciRequestInit, fetch as undiciFetch } from 'undici';
 
 import type { OmadaConnectionConfig } from '../config.js';
+import { wrapFetchError } from '../utils/tls-errors.js';
 
 export interface HttpResponse {
     status: number;
@@ -53,6 +54,8 @@ export function createHttpClient(config: Pick<OmadaConnectionConfig, 'strictSsl'
                     json: async () => JSON.parse(body) as unknown,
                     text: async () => body,
                 };
+            } catch (error) {
+                throw wrapFetchError(error);
             } finally {
                 clearTimeout(timeout);
             }
