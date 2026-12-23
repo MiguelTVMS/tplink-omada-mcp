@@ -1,5 +1,13 @@
 # TP-Link Omada MCP server
 
+[![npm version](https://img.shields.io/npm/v/tplink-omada-mcp)](https://www.npmjs.com/package/tplink-omada-mcp)
+[![CI](https://github.com/MiguelTVMS/tplink-omada-mcp/actions/workflows/pull-requests.yml/badge.svg)](https://github.com/MiguelTVMS/tplink-omada-mcp/actions/workflows/pull-requests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/node/v/tplink-omada-mcp)](https://www.npmjs.com/package/tplink-omada-mcp)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.MiguelTVMS%2Ftplink--omada--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.MiguelTVMS/tplink-omada-mcp)
+[![MiguelTVMS/tplink-omada-mcp MCP server](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp)
+[![Docker](https://img.shields.io/docker/v/jmtvms/tplink-omada-mcp?sort=semver&label=docker)](https://hub.docker.com/r/jmtvms/tplink-omada-mcp)
+
 Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact, read-only view of a home or homelab network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, and troubleshooting.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
