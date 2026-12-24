@@ -86,7 +86,7 @@ omada-mcp/
 
 `sites/list` already covers MSP site listing (`GET /openapi/v1/msp/{mspId}/sites`). The planned `msp/sites` leaf is reserved for later MSP administration capabilities and is not a second site-list tool.
 
-`wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result.
+`wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. WAN port UUIDs come from `GET .../gateways/{gatewayMac}/internet`, then site `GET .../internet` when the gateway read fails or returns no ports. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result. `omada_wan` and `omada_overview` use the same result-path order.
 
 ## Section 2 — Tool-to-API Tree (`tools/`)
 
@@ -112,6 +112,7 @@ tools/
 │   ├── wan/status
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/wan-status
 │   ├── wan/speed-test
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
 │   ├── wan/isp-load
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/dashboard/gateway/isp/load
@@ -167,6 +168,7 @@ tools/
 │   ├── wan/status
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/wan-status
 │   ├── wan/speed-test
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
 │   ├── wan/isp-load
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/dashboard/gateway/isp/load
@@ -251,7 +253,9 @@ tools/
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/vpn/client-to-site-vpn-servers
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/vpn/client-to-site-vpn-clients
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/vpn/stats/servers
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/vpn/stats/server
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/vpn/stats/clients
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/vpn/stats/client
 │       └── GET /openapi/v1/{omadacId}/sites/{siteId}/dashboard/open-vpn-tunnel-stats
 ├── omada_rf
 │   ├── devices/list
@@ -289,6 +293,7 @@ tools/
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
 │   ├── wan/speed-test-start
 │   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/internet
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/internet
 │   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/available-virtual-wans
 │   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTest
 │   │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test

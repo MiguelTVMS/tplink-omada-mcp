@@ -612,4 +612,116 @@ describe('Tier 2 client methods', () => {
         });
         await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).rejects.toThrow(/result missing/);
     });
+
+    it('starts a speed test from site internet when gateway internet fails on 6.3', async () => {
+        const { client, requests } = createMockHttp((url, init) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/gateways/') && url.includes('/internet')) {
+                return jsonResponse({ errorCode: -1, msg: 'Something went wrong. Please try again later or contact support.' });
+            }
+            if (/\/sites\/s1\/internet(?:\?|$)/.test(url)) {
+                return jsonResponse(
+                    omadaOk({
+                        portUuids: ['1_23209b54a0cd47dd8ec9f1b328a35f2b'],
+                        wanPortSettings: [{ portId: '1_23209b54a0cd47dd8ec9f1b328a35f2b', portName: 'SFP+ WAN1' }],
+                        lteWanSettings: [{ portUuId: 'lte-63' }],
+                    })
+                );
+            }
+            if (isSpeedTestStart(url, init)) {
+                return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
+            }
+            if (isSpeedTestResult(url)) {
+                return jsonResponse(omadaOk({ status: 0, portSpeedResults: [] }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        const result = await omada.startWanSpeedTest(site, { wait: false });
+        expect(result).toMatchObject({
+            started: true,
+            portUuidList: expect.arrayContaining(['1_23209b54a0cd47dd8ec9f1b328a35f2b', 'lte-63']),
+        });
+        const start = requests.find((item) => isSpeedTestStart(item.url, item.init));
+        expect(start).toBeDefined();
+        expect(start?.init.body).toContain('1_23209b54a0cd47dd8ec9f1b328a35f2b');
+        expect(requests.some((item) => /\/sites\/s1\/internet(?:\?|$)/.test(item.url))).toBe(true);
+    });
+
+    it('throws when both gateway and site internet lookups fail', async () => {
+        const omada = clientWith((url) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return { errorCode: -1, msg: 'Something went wrong.' };
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: false })).rejects.toThrow(/WAN port lookup failed/);
+
+        const gatewayEmpty = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/gateways/') && url.includes('/internet')) {
+                return omadaOk({});
+            }
+            if (url.includes('/internet')) {
+                return { errorCode: -1, msg: 'site internet missing' };
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            return omadaOk({});
+        });
+        await expect(gatewayEmpty.startWanSpeedTest(site, { wait: false })).rejects.toThrow(/No WAN port UUIDs/);
+
+        const thrown = createMockHttp((url) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/internet')) {
+                throw new Error('internet offline');
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        await expect(new OmadaClient(config, thrown.client).startWanSpeedTest(site, { wait: false })).rejects.toThrow(/internet offline/);
+    });
+
+    it('caps VPN stats pageSize at 100 and reads 6.3 OpenVPN stats paths', async () => {
+        const { client, requests } = createMockHttp((url) => {
+            const parsed = new URL(url);
+            const pageSize = Number(parsed.searchParams.get('pageSize') ?? '0');
+            if (url.includes('/setting/vpn/stats/') && pageSize > 100) {
+                return jsonResponse({ errorCode: -1, msg: 'pageSize should between 1 and 100.' });
+            }
+            if (url.includes('/setting/vpn/stats/servers') || url.includes('/setting/vpn/stats/clients')) {
+                return jsonResponse({ errorCode: -1, msg: 'not found' }, 404);
+            }
+            if (url.includes('/setting/vpn/stats/s2s')) {
+                return jsonResponse(omadaOk({ totalRows: 1, data: [{ name: 'HQ', vpnType: 2 }] }));
+            }
+            if (url.includes('/setting/vpn/stats/server') && !url.includes('/servers')) {
+                return jsonResponse(omadaOk({ totalRows: 1, data: [{ name: 'OpenVPN', vpnType: 3 }] }));
+            }
+            if (url.includes('/setting/vpn/stats/client') && !url.includes('/clients')) {
+                return jsonResponse(omadaOk({ totalRows: 1, data: [{ name: 'phone', vpnType: 3 }] }));
+            }
+            return jsonResponse(omadaOk({ totalRows: 0, data: [] }));
+        });
+        const omada = new OmadaClient(config, client);
+        const vpn = await omada.getVpn(site, 'full');
+        expect(vpn.s2sIpsec).toEqual([{ name: 'HQ', vpnType: 2 }]);
+        expect(vpn.serverOpenVpn).toEqual([{ name: 'OpenVPN', vpnType: 3 }]);
+        expect(vpn.clientOpenVpn).toEqual([{ name: 'phone', vpnType: 3 }]);
+        const stats = requests.filter((item) => item.url.includes('/setting/vpn/stats/'));
+        expect(stats.length).toBeGreaterThan(0);
+        for (const item of stats) {
+            expect(Number(new URL(item.url).searchParams.get('pageSize'))).toBeLessThanOrEqual(100);
+        }
+        expect(stats.some((item) => item.url.includes('/setting/vpn/stats/s2s'))).toBe(true);
+    });
 });

@@ -470,4 +470,102 @@ describe('health, incident, and report reads', () => {
         const omada = new OmadaClient(config, mock.client);
         await expect(omada.getHealth(site, window)).rejects.toThrow();
     });
+
+    it('splits health windows longer than 24 hours into controller-accepted slices', async () => {
+        const start = 1_700_000_000_000;
+        const end = start + 48 * 60 * 60 * 1000;
+        const day = 24 * 60 * 60 * 1000;
+        const { omada, requests } = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/clients') && !url.includes('/clients/')) {
+                return clientsPayload();
+            }
+            const span = healthRequestSpanMs(url, init);
+            if (span > day) {
+                return { errorCode: -1001, msg: 'Invalid request parameters' };
+            }
+            if (url.includes('/wifi/sub/health/timeline')) {
+                const sliceStart = Number(new URL(url).searchParams.get('start'));
+                return omadaOk({
+                    wifiHealthScore: 80,
+                    accessTimeScoreDetail: { summaryScore: 80, scores: [{ time: sliceStart, score: 80 }] },
+                });
+            }
+            if (url.includes('/switches/health/timeline')) {
+                const sliceStart = Number(new URL(url).searchParams.get('start'));
+                return omadaOk({ timeline: [{ mac: 'AA-BB-CC-DD-EE-02', scores: [{ time: sliceStart, score: 70 }] }] });
+            }
+            if (url.includes('/health/timeline') || url.includes('/timeline')) {
+                const sliceStart = Number(new URL(url).searchParams.get('start'));
+                return omadaOk({ scores: [{ time: sliceStart, score: 90 }] });
+            }
+            if (url.includes('/ranking')) {
+                return omadaOk({ cards: [] });
+            }
+            return omadaOk({ ok: true });
+        });
+
+        const siteHealth = await omada.getHealth(site, { start, end, view: 'site' });
+        expect((siteHealth.site as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+        expect((siteHealth.wifi as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+        expect((siteHealth.clients as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+        expect(
+            (siteHealth.devices as { switchTimeline: { timeline: Array<{ scores: unknown[] }> } }).switchTimeline.timeline[0]?.scores
+        ).toHaveLength(2);
+
+        const wifi = await omada.getHealth(site, { start, end, view: 'wifi' });
+        expect((wifi.wifi as { subHealth: { accessTimeScoreDetail: { scores: unknown[] } } }).subHealth.accessTimeScoreDetail.scores).toHaveLength(2);
+
+        const clients = await omada.getHealth(site, { start, end: start + 25 * 60 * 60 * 1000, view: 'clients' });
+        expect((clients.clients as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+
+        const device = await omada.getHealth(site, { start, end, view: 'device', device: 'AP-1' });
+        expect((device.device as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+
+        const client = await omada.getHealth(site, { start, end, view: 'client', client: 'Phone' });
+        expect((client.client as { timeline: { scores: unknown[] } }).timeline.scores).toHaveLength(2);
+
+        for (const item of requests) {
+            expect(healthRequestSpanMs(item.url, item.init)).toBeLessThanOrEqual(day);
+        }
+        expect(requests.some((item) => item.url.includes('/health/timeline') && item.url.includes(`start=${start + day}`))).toBe(true);
+    });
+
+    it('returns a null timeline when a later 24-hour health slice fails', async () => {
+        const start = 1_700_000_000_000;
+        const end = start + 48 * 60 * 60 * 1000;
+        const { omada } = clientWith((url) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/health/client/timeline') && url.includes(`start=${start + 24 * 60 * 60 * 1000}`)) {
+                return { errorCode: -1001, msg: 'Invalid request parameters' };
+            }
+            if (url.includes('/timeline')) {
+                return omadaOk({ scores: [{ time: start, score: 90 }] });
+            }
+            return omadaOk({ ok: true });
+        });
+        const health = await omada.getHealth(site, { start, end, view: 'clients' });
+        expect((health.clients as { timeline: unknown }).timeline).toBeNull();
+    });
 });
+
+function healthRequestSpanMs(url: string, init: RequestInit): number {
+    const parsed = new URL(url);
+    const start = parsed.searchParams.get('start');
+    const end = parsed.searchParams.get('end');
+    if (start && end) {
+        return Number(end) - Number(start);
+    }
+    if (init.method === 'POST' && typeof init.body === 'string' && url.includes('/health/')) {
+        const body = JSON.parse(init.body) as { start?: number; end?: number };
+        if (typeof body.start === 'number' && typeof body.end === 'number') {
+            const span = body.end - body.start;
+            return body.start > 1_000_000_000_000 ? span : span * 1000;
+        }
+    }
+    return 0;
+}

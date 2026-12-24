@@ -55,7 +55,7 @@ Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values a
 
 - **Omada Controller 6.3+** is required for OAuth2 Client Credentials (`OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`).
 - **Omada Controller 6.4+** is required for Static API Keys (`OMADA_API_KEY=AK-...`). On 6.3 controllers an API key typically fails with error `-44112`.
-- Some endpoints are version-dependent. For example, gateway `speed-test-result` is unavailable on 6.3 and is reported as a structured warning instead of a raw error payload.
+- Some endpoints are version-dependent. On 6.3, the latest WAN speed-test result is read from gateway `speedTestResult`. The 6.5 path `speed-test-result` is used only if that 6.3 path fails. A missing result on both paths is reported as a structured warning instead of a raw error payload.
 
 See [docs/known-behaviors.md](docs/known-behaviors.md) for controller-version notes.
 

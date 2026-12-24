@@ -112,21 +112,28 @@ export async function getVpn(deps: Tier2Deps, site: ResolvedSite, detail: Detail
     const siteToSite = await listPages(deps, sitePath(deps, site, '/vpn/site-to-site-vpns'), {}, 100, warnings, 'vpn.s2s', 'v2');
     const servers = await listPages(deps, sitePath(deps, site, '/vpn/client-to-site-vpn-servers'), {}, 100, warnings, 'vpn.servers', 'v2');
     const clients = await listPages(deps, sitePath(deps, site, '/vpn/client-to-site-vpn-clients'), {}, 100, warnings, 'vpn.clients', 'v2');
-    const ipsecStats = await listPages(deps, sitePath(deps, site, '/setting/vpn/stats/ipsec'), {}, 1000, warnings, 'vpn.ipsecStats');
-    const s2sIpsec = await listPages(deps, sitePath(deps, site, '/setting/vpn/stats/s2s'), { 'filters.vpnType': 2 }, 1000, warnings, 'vpn.s2sIpsec');
-    const serverOpenVpn = await listPages(
+    const ipsecStats = await listPages(deps, sitePath(deps, site, '/setting/vpn/stats/ipsec'), {}, VPN_STATS_PAGE_SIZE, warnings, 'vpn.ipsecStats');
+    const s2sIpsec = await listPages(
         deps,
-        sitePath(deps, site, '/setting/vpn/stats/servers'),
+        sitePath(deps, site, '/setting/vpn/stats/s2s'),
+        { 'filters.vpnType': 2 },
+        VPN_STATS_PAGE_SIZE,
+        warnings,
+        'vpn.s2sIpsec'
+    );
+    const serverOpenVpn = await listPagesFromPaths(
+        deps,
+        [sitePath(deps, site, '/setting/vpn/stats/servers'), sitePath(deps, site, '/setting/vpn/stats/server')],
         { 'filters.vpnType': 3 },
-        1000,
+        VPN_STATS_PAGE_SIZE,
         warnings,
         'vpn.serverOpenVpn'
     );
-    const clientOpenVpn = await listPages(
+    const clientOpenVpn = await listPagesFromPaths(
         deps,
-        sitePath(deps, site, '/setting/vpn/stats/clients'),
+        [sitePath(deps, site, '/setting/vpn/stats/clients'), sitePath(deps, site, '/setting/vpn/stats/client')],
         { 'filters.vpnType': 3 },
-        1000,
+        VPN_STATS_PAGE_SIZE,
         warnings,
         'vpn.clientOpenVpn'
     );
@@ -325,7 +332,7 @@ export async function startWanSpeedTest(
 ): Promise<Record<string, unknown>> {
     const gateway = await resolveGateway(deps, site, options.gateway);
     const mac = encodeURIComponent(formatMac(gateway.mac));
-    const internet = await requiredGet(deps, sitePath(deps, site, `/gateways/${mac}/internet`));
+    const internet = await readSpeedTestInternet(deps, site, mac);
     const portUuidList = collectPortUuids(internet);
     const virtualWanIdList = await collectVirtualWanIds(deps, site, internet);
     if (portUuidList.length === 0 && virtualWanIdList.length === 0) {
@@ -391,6 +398,7 @@ function collectPortUuids(internet: unknown): string[] {
     }
     for (const item of asRecords(record.lteWanSettings)) {
         pushString(uuids, item.portId);
+        pushString(uuids, item.portUuId);
     }
     const osg = asRecord(record.osgPortInfo);
     for (const item of asRecords(osg.wanLanPortSettings)) {
@@ -486,6 +494,30 @@ async function listCustomers(deps: Tier2Deps, warnings: ToolWarning[]): Promise<
     }
 }
 
+async function listPagesFromPaths(
+    deps: Tier2Deps,
+    paths: string[],
+    params: Record<string, string | number | boolean | undefined>,
+    pageSize: number,
+    warnings: ToolWarning[],
+    source: string,
+    apiVersion?: string
+): Promise<Array<Record<string, unknown>>> {
+    let lastMessage = 'Optional request failed';
+    for (const path of paths) {
+        const page = await readPageList(deps, path, params, pageSize, apiVersion);
+        if (page.ok) {
+            if (page.warning) {
+                warnings.push({ source, message: page.warning });
+            }
+            return page.rows;
+        }
+        lastMessage = page.message;
+    }
+    warnings.push({ source, message: lastMessage });
+    return [];
+}
+
 async function listPages(
     deps: Tier2Deps,
     path: string,
@@ -495,15 +527,32 @@ async function listPages(
     source: string,
     apiVersion?: string
 ): Promise<Array<Record<string, unknown>>> {
+    const page = await readPageList(deps, path, params, pageSize, apiVersion);
+    if (!page.ok) {
+        warnings.push({ source, message: page.message });
+        return [];
+    }
+    if (page.warning) {
+        warnings.push({ source, message: page.warning });
+    }
+    return page.rows;
+}
+
+async function readPageList(
+    deps: Tier2Deps,
+    path: string,
+    params: Record<string, string | number | boolean | undefined>,
+    pageSize: number,
+    apiVersion?: string
+): Promise<{ ok: true; rows: Array<Record<string, unknown>>; warning?: string } | { ok: false; message: string }> {
     try {
         const first = await deps.request.get<OmadaApiResponse<unknown>>(path, { params: { ...params, page: 1, pageSize }, apiVersion });
         if (first.errorCode !== 0) {
-            warnings.push({ source, message: sanitizeErrorText(first.msg, `Optional request failed with errorCode ${first.errorCode}`) });
-            return [];
+            return { ok: false, message: sanitizeErrorText(first.msg, `Optional request failed with errorCode ${first.errorCode}`) };
         }
         const result = first.result;
         if (Array.isArray(result)) {
-            return result.filter(isRecord);
+            return { ok: true, rows: result.filter(isRecord) };
         }
         const page = asRecord(result);
         const rows = asRecords(page.data);
@@ -512,8 +561,11 @@ async function listPages(
         while (rows.length < totalRows) {
             const next = await deps.request.get<OmadaApiResponse<unknown>>(path, { params: { ...params, page: current, pageSize }, apiVersion });
             if (next.errorCode !== 0) {
-                warnings.push({ source, message: sanitizeErrorText(next.msg, `Optional request failed with errorCode ${next.errorCode}`) });
-                break;
+                return {
+                    ok: true,
+                    rows,
+                    warning: sanitizeErrorText(next.msg, `Optional request failed with errorCode ${next.errorCode}`),
+                };
             }
             const nextRows = Array.isArray(next.result) ? next.result.filter(isRecord) : asRecords(asRecord(next.result).data);
             if (nextRows.length === 0) {
@@ -522,13 +574,42 @@ async function listPages(
             rows.push(...nextRows);
             current += 1;
         }
-        return rows;
+        return { ok: true, rows };
     } catch (error) {
-        warnings.push({
-            source,
+        return {
+            ok: false,
             message: sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed'),
-        });
-        return [];
+        };
+    }
+}
+
+const VPN_STATS_PAGE_SIZE = 100;
+
+async function readSpeedTestInternet(deps: Tier2Deps, site: ResolvedSite, mac: string): Promise<unknown> {
+    const gateway = await tryInternet(deps, sitePath(deps, site, `/gateways/${mac}/internet`));
+    if (gateway.ok && collectPortUuids(gateway.result).length > 0) {
+        return gateway.result;
+    }
+
+    const siteInternet = await tryInternet(deps, sitePath(deps, site, '/internet'));
+    if (siteInternet.ok) {
+        return siteInternet.result;
+    }
+    if (gateway.ok) {
+        return gateway.result;
+    }
+    throw new Error(`WAN port lookup failed. Gateway internet: ${gateway.message}. Site internet: ${siteInternet.message}`);
+}
+
+async function tryInternet(deps: Tier2Deps, path: string): Promise<{ ok: true; result: unknown } | { ok: false; message: string }> {
+    try {
+        const response = await deps.request.get<OmadaApiResponse<unknown>>(path);
+        if (response.errorCode !== 0) {
+            return { ok: false, message: sanitizeErrorText(response.msg, `Internet lookup failed with errorCode ${response.errorCode}`) };
+        }
+        return { ok: true, result: response.result ?? null };
+    } catch (error) {
+        return { ok: false, message: sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Internet lookup failed') };
     }
 }
 

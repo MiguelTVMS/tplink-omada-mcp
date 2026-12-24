@@ -51,25 +51,35 @@ interface Attempt {
 }
 
 const DEVICE_HEALTH_LIMIT = 20;
+const HEALTH_WINDOW_MAX_MS = 24 * 60 * 60 * 1000;
+const HEALTH_SERIES_KEYS = new Set(['scores', 'timeline', 'assocTime', 'authTime', 'dhcpTime', 'dnsTime']);
 
 export async function getHealth(deps: Tier2Deps, site: ResolvedSite, query: HealthQuery = {}): Promise<Record<string, unknown>> {
     const warnings: ToolWarning[] = [];
     const window = resolveWindow(query);
+    const detailWindow = latestHealthWindow(window);
     const detail = query.detail ?? 'summary';
     const view = resolveHealthView(query);
+    if (window.end - window.start > HEALTH_WINDOW_MAX_MS) {
+        warnings.push({
+            source: 'health.window',
+            message:
+                'This controller rejects health windows longer than 24 hours. Timelines are assembled from 24-hour slices. Detail and ranking use the latest 24 hours of the requested window.',
+        });
+    }
 
     if (view === 'device') {
         if (!query.device) {
             throw new Error('Device health requires a device name, IP, or MAC.');
         }
-        return { view, window, device: await readDeviceHealth(deps, site, query.device, window, warnings), warnings };
+        return { view, window, device: await readDeviceHealth(deps, site, query.device, window, detailWindow, warnings), warnings };
     }
 
     if (view === 'client') {
         if (!query.client) {
             throw new Error('Client health requires a client name, IP, or MAC.');
         }
-        return { view, window, client: await readClientHealth(deps, site, query.client, window, warnings), warnings };
+        return { view, window, client: await readClientHealth(deps, site, query.client, window, detailWindow, warnings), warnings };
     }
 
     if (view === 'wifi') {
@@ -77,15 +87,15 @@ export async function getHealth(deps: Tier2Deps, site: ResolvedSite, query: Heal
     }
 
     if (view === 'clients') {
-        const timeline = await readGet(deps, sitePath(deps, site, '/health/client/timeline'), { params: window }, warnings, 'health.clients');
+        const timeline = await readHealthTimeline(deps, sitePath(deps, site, '/health/client/timeline'), window, {}, warnings, 'health.clients');
         return { view, window, clients: { timeline }, warnings };
     }
 
-    const siteTimeline = await readGet(deps, sitePath(deps, site, '/health/timeline'), { params: window }, warnings, 'health.site');
+    const siteTimeline = await readHealthTimeline(deps, sitePath(deps, site, '/health/timeline'), window, {}, warnings, 'health.site');
     const wifi = await readWifiHealth(deps, site, window, detail, warnings);
-    const clientTimeline = await readGet(deps, sitePath(deps, site, '/health/client/timeline'), { params: window }, warnings, 'health.clients');
-    const devices = await readSiteDeviceHealth(deps, site, window, detail, warnings);
-    const switchRanking = await readSwitchRanking(deps, site, window, warnings);
+    const clientTimeline = await readHealthTimeline(deps, sitePath(deps, site, '/health/client/timeline'), window, {}, warnings, 'health.clients');
+    const devices = await readSiteDeviceHealth(deps, site, window, detailWindow, detail, warnings);
+    const switchRanking = await readSwitchRanking(deps, site, detailWindow, warnings);
 
     return {
         view: 'site',
@@ -306,8 +316,8 @@ async function readWifiHealth(
     detail: DetailLevel,
     warnings: ToolWarning[]
 ): Promise<Record<string, unknown>> {
-    const timeline = await readGet(deps, sitePath(deps, site, '/wifi/health/timeline'), { params: window }, warnings, 'health.wifi');
-    const subHealth = await readGet(deps, sitePath(deps, site, '/wifi/sub/health/timeline'), { params: window }, warnings, 'health.wifiSub');
+    const timeline = await readHealthTimeline(deps, sitePath(deps, site, '/wifi/health/timeline'), window, {}, warnings, 'health.wifi');
+    const subHealth = await readHealthTimeline(deps, sitePath(deps, site, '/wifi/sub/health/timeline'), window, {}, warnings, 'health.wifiSub');
     const topClients = await readPost(
         deps,
         sitePath(deps, site, '/wifi/health/client/list'),
@@ -322,23 +332,25 @@ async function readSiteDeviceHealth(
     deps: Tier2Deps,
     site: ResolvedSite,
     window: TimeWindow,
+    detailWindow: TimeWindow,
     detail: DetailLevel,
     warnings: ToolWarning[]
 ): Promise<Record<string, unknown>> {
     const pageSize = detail === 'full' ? 100 : 20;
-    const body = { start: window.start, end: window.end, page: 1, pageSize };
-    const aps = await readBatchOrPerDevice(deps, site, '/eaps/health/detail', 'ap', body, window, warnings, 'health.aps');
-    const switches = await readBatchOrPerDevice(deps, site, '/switches/health/detail', 'switch', body, window, warnings, 'health.switches');
-    const gateways = await readBatchOrPerDevice(deps, site, '/gateways/health/detail', 'gateway', body, window, warnings, 'health.gateways');
+    const body = { start: detailWindow.start, end: detailWindow.end, page: 1, pageSize };
+    const aps = await readBatchOrPerDevice(deps, site, '/eaps/health/detail', 'ap', body, detailWindow, warnings, 'health.aps');
+    const switches = await readBatchOrPerDevice(deps, site, '/switches/health/detail', 'switch', body, detailWindow, warnings, 'health.switches');
+    const gateways = await readBatchOrPerDevice(deps, site, '/gateways/health/detail', 'gateway', body, detailWindow, warnings, 'health.gateways');
 
     const switchMacs = await listDeviceMacs(deps, site, 'switch');
     const switchTimeline =
         switchMacs.length === 0
             ? null
-            : await readGet(
+            : await readHealthTimeline(
                   deps,
                   sitePath(deps, site, '/switches/health/timeline'),
-                  { params: { macs: switchMacs.slice(0, DEVICE_HEALTH_LIMIT).join(','), start: window.start, end: window.end } },
+                  window,
+                  { macs: switchMacs.slice(0, DEVICE_HEALTH_LIMIT).join(',') },
                   warnings,
                   'health.switchTimeline'
               );
@@ -396,6 +408,7 @@ async function readDeviceHealth(
     site: ResolvedSite,
     query: string,
     window: TimeWindow,
+    detailWindow: TimeWindow,
     warnings: ToolWarning[]
 ): Promise<Record<string, unknown>> {
     const device = await deps.resolveDevice(site, query);
@@ -407,11 +420,18 @@ async function readDeviceHealth(
     const detail = await readGet(
         deps,
         sitePath(deps, site, deviceHealthPath(kind, mac)),
-        { params: deviceHealthParams(kind, window) },
+        { params: deviceHealthParams(kind, detailWindow) },
         warnings,
         'health.device'
     );
-    const timeline = await readGet(deps, sitePath(deps, site, deviceTimelinePath(kind, mac)), { params: window }, warnings, 'health.deviceTimeline');
+    const timeline = await readHealthTimeline(
+        deps,
+        sitePath(deps, site, deviceTimelinePath(kind, mac)),
+        window,
+        {},
+        warnings,
+        'health.deviceTimeline'
+    );
     return { device: compactDevice(device), detail, timeline };
 }
 
@@ -420,6 +440,7 @@ async function readClientHealth(
     site: ResolvedSite,
     query: string,
     window: TimeWindow,
+    detailWindow: TimeWindow,
     warnings: ToolWarning[]
 ): Promise<Record<string, unknown>> {
     const client = await deps.resolveClient(site, query);
@@ -429,20 +450,21 @@ async function readClientHealth(
         [
             {
                 path: sitePath(deps, site, `/clients/${mac}/health/detail`),
-                options: { params: window, apiVersion: 'v2' },
+                options: { params: detailWindow, apiVersion: 'v2' },
             },
             {
                 path: `/openapi/v2/${encodeURIComponent(site.omadacId)}/sites/${encodeURIComponent(site.siteId)}/clients/${mac}/health/detail`,
-                options: { params: window },
+                options: { params: detailWindow },
             },
         ],
         warnings,
         'health.client'
     );
-    const timeline = await readGet(
+    const timeline = await readHealthTimeline(
         deps,
         sitePath(deps, site, `/clients/${mac}/health/timeline`),
-        { params: window },
+        window,
+        {},
         warnings,
         'health.clientTimeline'
     );
@@ -496,6 +518,106 @@ function resolveHealthView(query: HealthQuery): NonNullable<HealthQuery['view']>
         return 'device';
     }
     return 'site';
+}
+
+function latestHealthWindow(window: TimeWindow): TimeWindow {
+    if (window.end - window.start <= HEALTH_WINDOW_MAX_MS) {
+        return window;
+    }
+    return { start: window.end - HEALTH_WINDOW_MAX_MS, end: window.end };
+}
+
+function splitHealthWindow(window: TimeWindow): TimeWindow[] {
+    if (window.end - window.start <= HEALTH_WINDOW_MAX_MS) {
+        return [window];
+    }
+    const slices: TimeWindow[] = [];
+    let start = window.start;
+    while (start < window.end) {
+        const end = Math.min(window.end, start + HEALTH_WINDOW_MAX_MS);
+        slices.push({ start, end });
+        start = end;
+    }
+    return slices;
+}
+
+async function readHealthTimeline(
+    deps: Tier2Deps,
+    path: string,
+    window: TimeWindow,
+    extraParams: Record<string, string | number | boolean | undefined>,
+    warnings: ToolWarning[],
+    source: string
+): Promise<unknown> {
+    const slices = splitHealthWindow(window);
+    const parts: unknown[] = [];
+    for (const slice of slices) {
+        const part = await readGet(deps, path, { params: { ...extraParams, start: slice.start, end: slice.end } }, warnings, source);
+        if (part === null) {
+            return null;
+        }
+        parts.push(part);
+    }
+    return mergeHealthParts(parts);
+}
+
+function mergeHealthParts(parts: unknown[]): unknown {
+    if (parts.length === 1) {
+        return parts[0];
+    }
+    if (parts.some((part) => !isRecord(part))) {
+        return parts[parts.length - 1];
+    }
+    const records = parts.filter(isRecord);
+    const merged: Record<string, unknown> = { ...records[records.length - 1] };
+    const keys = new Set(records.flatMap((record) => Object.keys(record)));
+    for (const key of keys) {
+        const values = records.map((record) => record[key]).filter((value) => value !== undefined);
+        if (values.length === 0) {
+            continue;
+        }
+        if (values.every((value) => Array.isArray(value))) {
+            merged[key] = key === 'timeline' ? mergeDeviceTimelines(values) : mergeSeries(values, HEALTH_SERIES_KEYS.has(key));
+            continue;
+        }
+        if (values.every((value) => isRecord(value))) {
+            merged[key] = mergeHealthParts(values);
+        }
+    }
+    return merged;
+}
+
+function mergeDeviceTimelines(values: unknown[]): unknown[] {
+    const byMac = new Map<string, Record<string, unknown>>();
+    for (const value of values) {
+        for (const row of asRecords(value)) {
+            const mac = String(row.mac ?? '');
+            const existing = byMac.get(mac);
+            if (!existing) {
+                byMac.set(mac, { ...row, scores: mergeSeries([row.scores], true) });
+                continue;
+            }
+            existing.scores = mergeSeries([existing.scores, row.scores], true);
+        }
+    }
+    return [...byMac.values()];
+}
+
+function mergeSeries(values: unknown[], dedupeByTime: boolean): unknown[] {
+    const rows = values.flatMap((value) => (Array.isArray(value) ? value : []));
+    if (!dedupeByTime) {
+        return rows;
+    }
+    const byTime = new Map<string, unknown>();
+    const untimed: unknown[] = [];
+    for (const row of rows) {
+        if (isRecord(row) && (typeof row.time === 'number' || typeof row.time === 'string')) {
+            byTime.set(String(row.time), row);
+            continue;
+        }
+        untimed.push(row);
+    }
+    return [...untimed, ...byTime.values()];
 }
 
 function resolveWindow(query: { hours?: number; start?: number; end?: number }): TimeWindow {

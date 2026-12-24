@@ -251,4 +251,77 @@ describe('OmadaClient', () => {
         expect(await omada.getEvents(site, { kind: 'events', module: 'System' })).toHaveProperty('events');
         expect(await omada.getEvents(site, { kind: 'all' })).toHaveProperty('events');
     });
+
+    it('reads the 6.3 speedTestResult path for omada_wan when speed-test-result is missing', async () => {
+        const { client, requests } = createMockHttp((url) => {
+            if (/\/openapi\/v1\/[^/]+\/sites\?/.test(url) || url.endsWith('/sites')) {
+                return jsonResponse(omadaOk({ totalRows: 1, data: [{ siteId: 's1', name: 'Home' }] }));
+            }
+            if (url.includes('/devices')) {
+                return jsonResponse(
+                    omadaOk({
+                        totalRows: 1,
+                        data: [{ mac: 'AA-BB-CC-DD-EE-02', name: 'Gateway', type: 'gateway', ip: '192.168.1.1' }],
+                    })
+                );
+            }
+            if (url.includes('speed-test-result')) {
+                return jsonResponse({ errorCode: -1, msg: 'not found' }, 404);
+            }
+            if (url.includes('speedTestResult')) {
+                return jsonResponse(omadaOk({ status: 1, portSpeedResults: [{ down: 940, up: 910 }] }));
+            }
+            if (url.includes('wan-status')) {
+                return jsonResponse(omadaOk([{ name: 'WAN' }]));
+            }
+            if (url.includes('isp/load')) {
+                return jsonResponse(omadaOk({ ok: true }));
+            }
+            if (url.includes('port-forwardings')) {
+                return jsonResponse(omadaOk({ totalRows: 0, data: [] }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        const site = await omada.resolveSite('Home');
+        const wan = await omada.getWan(site, 'summary');
+        expect(wan.gateways).toEqual([
+            expect.objectContaining({
+                speedTest: { status: 1, portSpeedResults: [{ down: 940, up: 910 }] },
+            }),
+        ]);
+        expect(wan.warnings).toEqual([]);
+        expect(requests.some((item) => item.url.includes('speedTestResult'))).toBe(true);
+    });
+
+    it('falls back to speed-test-result and warns only when both speed-test result paths fail', async () => {
+        const site = { siteId: 's1', name: 'Home', omadacId: 'omada-1' };
+        const camelThenKebab = clientWith((url) => {
+            if (url.includes('/devices')) {
+                return omadaOk({ totalRows: 1, data: [{ mac: 'AA-BB-CC-DD-EE-02', name: 'Gateway', type: 'gateway' }] });
+            }
+            if (url.includes('speedTestResult')) {
+                throw new Error('camel offline');
+            }
+            if (url.includes('speed-test-result')) {
+                return omadaOk({ status: 0, portSpeedResults: [] });
+            }
+            return omadaOk({});
+        });
+        const fallback = await camelThenKebab.getWan(site, 'summary');
+        expect(fallback.gateways).toEqual([expect.objectContaining({ speedTest: { status: 0, portSpeedResults: [] } })]);
+
+        const bothFail = clientWith((url) => {
+            if (url.includes('/devices')) {
+                return omadaOk({ totalRows: 1, data: [{ mac: 'AA-BB-CC-DD-EE-02', name: 'Gateway', type: 'gateway' }] });
+            }
+            if (url.includes('speedTestResult') || url.includes('speed-test-result')) {
+                return { errorCode: -1, msg: 'result missing' };
+            }
+            return omadaOk({});
+        });
+        const failed = await bothFail.getWan(site, 'summary');
+        expect(failed.gateways).toEqual([expect.objectContaining({ speedTest: null })]);
+        expect(failed.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ source: 'wan.speedTest' })]));
+    });
 });

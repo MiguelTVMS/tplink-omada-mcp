@@ -472,13 +472,7 @@ export class OmadaClient {
                 warnings,
                 'wan.status'
             );
-            const speedTest = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId),
-                undefined,
-                undefined,
-                warnings,
-                'wan.speedTest'
-            );
+            const speedTest = await this.readGatewaySpeedTest(site, mac, warnings);
             wan.push({
                 gateway: { name: gateway.name, mac: gateway.mac, ip: gateway.ip },
                 status,
@@ -782,6 +776,27 @@ export class OmadaClient {
             resolveClient: (site, query) => this.resolveClient(site, query),
             isMspMode: () => this.isMspMode(),
         };
+    }
+
+    private async readGatewaySpeedTest(site: ResolvedSite, mac: string, warnings: ToolWarning[]): Promise<unknown> {
+        const paths = [
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speedTestResult`, site.omadacId),
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId),
+        ];
+        let lastMessage = 'Speed test result could not be read.';
+        for (const path of paths) {
+            try {
+                const response = await this.request.get<OmadaApiResponse<unknown>>(path);
+                if (response.errorCode === 0) {
+                    return response.result ?? null;
+                }
+                lastMessage = sanitizeErrorText(response.msg, `Optional request failed with errorCode ${response.errorCode}`);
+            } catch (error) {
+                lastMessage = sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed');
+            }
+        }
+        warnings.push({ source: 'wan.speedTest', message: lastMessage });
+        return null;
     }
 
     private async safeGet(
