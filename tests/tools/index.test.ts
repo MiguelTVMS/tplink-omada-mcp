@@ -39,6 +39,9 @@ function createClient(): OmadaClient {
         getAudit: vi.fn(async () => ({ scope: 'site', logs: [] })),
         getMspCustomers: vi.fn(async () => ({ customers: [], warnings: [] })),
         startWanSpeedTest: vi.fn(async () => ({ started: true })),
+        getHealth: vi.fn(async () => ({ view: 'site', warnings: [] })),
+        getIncidents: vi.fn(async () => ({ overview: {}, warnings: [] })),
+        getReports: vi.fn(async () => ({ tabs: [], warnings: [] })),
     } as unknown as OmadaClient;
 }
 
@@ -71,6 +74,9 @@ describe('tools', () => {
                 'omada_vpn',
                 'omada_wan',
                 'omada_wan_speed_test',
+                'omada_health',
+                'omada_incidents',
+                'omada_reports',
                 'omada_wifi',
             ].sort()
         );
@@ -127,6 +133,9 @@ describe('tools', () => {
         expect((await invoke('omada_audit', {})).structuredContent).toHaveProperty('audit');
         expect((await invoke('omada_msp', { query: 'Tenant' })).structuredContent).toHaveProperty('msp');
         expect((await invoke('omada_wan_speed_test', { wait: false })).structuredContent).toHaveProperty('speedTest');
+        expect((await invoke('omada_health', {})).structuredContent).toHaveProperty('health');
+        expect((await invoke('omada_incidents', { device: 'AP' })).structuredContent).toHaveProperty('incidents');
+        expect((await invoke('omada_reports', { tab: 'Overview' })).structuredContent).toHaveProperty('reports');
     });
 
     it('returns tool errors without throwing', async () => {

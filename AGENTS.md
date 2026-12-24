@@ -2,7 +2,7 @@
 
 ## Repository Purpose
 
-This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads and the approved WAN speed-test start action.
+This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads, health and report-screen reads, and the approved WAN speed-test start action.
 
 This project is not affiliated with TP-Link.
 
@@ -29,7 +29,7 @@ Reference `.env.example`. Primary variables:
 - `OMADA_STRICT_SSL` (default: `true`)
 - `OMADA_CA_CERT_PATH` (optional) — custom CA for self-signed controllers; appended to Node `tls.rootCertificates`
 - `OMADA_TIMEOUT` (default: `30000`)
-- `OMADA_TOOLSETS` (optional) — comma-separated domains aligned with `docs/capability-map.md`: `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, plus presets `all` (default), `enterprise`, and `home` (Tier 1 only)
+- `OMADA_TOOLSETS` (optional) — comma-separated domains aligned with `docs/capability-map.md`: `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports`, plus presets `all` (default), `enterprise`, and `home` (Tier 1 only)
 
 ### MCP Server Configuration
 

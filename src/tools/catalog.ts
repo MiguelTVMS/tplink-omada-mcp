@@ -1,7 +1,7 @@
 import type { ToolsetDomain } from './toolsets.js';
 
 export const SERVER_INSTRUCTIONS =
-    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp. Presets: all (default), enterprise, and home (Tier 1 only).';
+    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test, health, incidents, reports. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, site and device health, incidents, report tabs, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports. Presets: all (default), enterprise, and home (Tier 1 only).';
 
 export interface ToolCatalogEntry {
     name: string;
@@ -187,6 +187,29 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
         description:
             'Start a WAN gateway speed test. Uses WAN bandwidth while the test runs. Read the latest result with omada_wan. Hardware speed tests typically report about 1 Gbit/s even on faster lines.',
         capabilities: ['devices/list', 'wan/speed-test-start', 'wan/speed-test'],
+    },
+    {
+        name: 'omada_health',
+        toolset: 'health',
+        tier: 2,
+        description:
+            'Site health over time, Wi-Fi health, site client health, and health detail or timeline for one AP, switch, gateway, or client. Defaults to the last 24 hours.',
+        capabilities: ['health/site', 'health/wifi', 'health/clients', 'health/device', 'health/client', 'devices/list', 'clients/list'],
+    },
+    {
+        name: 'omada_incidents',
+        toolset: 'health',
+        tier: 2,
+        description:
+            'Read-only health incidents for a site, device, or client, plus incident overview, distribution, ranking cards, and optional incident detail. Does not change incident status.',
+        capabilities: ['health/incidents', 'devices/list', 'clients/list'],
+    },
+    {
+        name: 'omada_reports',
+        toolset: 'reports',
+        tier: 2,
+        description: 'Report screen tabs and the cards in those tabs. Does not generate, export, email, or edit reports.',
+        capabilities: ['reports/tabs', 'reports/cards'],
     },
 ];
 

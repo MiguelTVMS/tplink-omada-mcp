@@ -50,7 +50,7 @@ export function formatCliHelp(): string {
         '',
         'Options:',
         '  --http                 Enable HTTP mode (same as MCP_TRANSPORT=http)',
-        '  --toolsets LIST        Comma-separated toolsets or presets: all, enterprise, home, sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp',
+        '  --toolsets LIST        Comma-separated toolsets or presets: all, enterprise, home, sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports',
         '  -h, --help             Show this help',
         '',
         'Environment:',

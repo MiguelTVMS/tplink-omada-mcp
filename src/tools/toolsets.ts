@@ -1,6 +1,6 @@
 export const HOME_TOOLSET_DOMAINS = ['sites', 'devices', 'clients', 'wifi', 'network', 'wan', 'events', 'troubleshoot'] as const;
 
-export const TOOLSET_DOMAINS = [...HOME_TOOLSET_DOMAINS, 'security', 'vpn', 'msp'] as const;
+export const TOOLSET_DOMAINS = [...HOME_TOOLSET_DOMAINS, 'security', 'vpn', 'msp', 'health', 'reports'] as const;
 
 export type ToolsetDomain = (typeof TOOLSET_DOMAINS)[number];
 

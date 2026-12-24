@@ -69,9 +69,19 @@ omada-mcp/
 ├── vpn/
 │   ├── vpn/ipsec                       [read]  [tier-2] [6.5+] ✅
 │   └── vpn/openvpn                     [read]  [tier-2] [6.5+] ✅
-└── msp/
-    ├── msp/customers                   [read]  [tier-2] [6.5+] ✅
-    └── msp/sites                       [read]  [tier-2] [6.5+] ⏳
+├── msp/
+│   ├── msp/customers                   [read]  [tier-2] [6.5+] ✅
+│   └── msp/sites                       [read]  [tier-2] [6.5+] ⏳
+├── health/
+│   ├── health/site                     [read]  [tier-2] [6.3+] ✅
+│   ├── health/wifi                     [read]  [tier-2] [6.3+] ✅
+│   ├── health/clients                  [read]  [tier-2] [6.3+] ✅
+│   ├── health/device                   [read]  [tier-2] [6.3+] ✅
+│   ├── health/client                   [read]  [tier-2] [6.3+] ✅
+│   └── health/incidents                [read]  [tier-2] [6.3+] ✅
+└── reports/
+    ├── reports/tabs                    [read]  [tier-2] [6.3+] ✅
+    └── reports/cards                   [read]  [tier-2] [6.3+] ✅
 ```
 
 `sites/list` already covers MSP site listing (`GET /openapi/v1/msp/{mspId}/sites`). The planned `msp/sites` leaf is reserved for later MSP administration capabilities and is not a second site-list tool.
@@ -274,17 +284,76 @@ tools/
 │   └── msp/customers
 │       ├── GET /openapi/v1/msp/{mspId}/customers
 │       └── GET /openapi/v1/msp/{mspId}/customers/{customerId}
-└── omada_wan_speed_test
-    ├── devices/list
-    │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
-    ├── wan/speed-test-start
-    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/internet
-    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/available-virtual-wans
-    │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test
-    └── wan/speed-test
-        └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
+├── omada_wan_speed_test
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   ├── wan/speed-test-start
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/internet
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/available-virtual-wans
+│   │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test
+│   └── wan/speed-test
+│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
+├── omada_health
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   ├── clients/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients
+│   ├── health/site
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/health/timeline
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/eaps/health/detail
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/switches/health/detail
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/health/detail
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/switches/health/timeline
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/health/switches/ranking-cards
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/health/switches/rankingCards
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/eaps/{apMac}/health/detail
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/switches/{switchMac}/health/detail
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/health/detail
+│   ├── health/wifi
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/wifi/health/timeline
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/wifi/sub/health/timeline
+│   │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/wifi/health/client/list
+│   ├── health/clients
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/health/client/timeline
+│   ├── health/device
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/eaps/{apMac}/health/detail
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/eaps/{apMac}/health/timeline
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/switches/{switchMac}/health/detail
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/switches/{switchMac}/health/timeline
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/health/detail
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/health/timeline
+│   └── health/client
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/health/detail
+│       ├── GET /openapi/v2/{omadacId}/sites/{siteId}/clients/{clientMac}/health/detail
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/health/timeline
+│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/health/last-health
+├── omada_incidents
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   ├── clients/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients
+│   └── health/incidents
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/overview/statistics
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/overview/incident-distribution
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/unresolved-incidents
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/incidents
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/incident/{incidentId}
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/anomaly/category
+│       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/anomaly/overview/ranking-cards
+│       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/anomaly/incidents/ranking-cards
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/health/incident/{mac}
+│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/incident/{mac}
+└── omada_reports
+    ├── reports/tabs
+    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/all-tabs
+    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/allTabs
+    │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/report/{tabId}
+    └── reports/cards
+        └── POST /openapi/v1/{omadacId}/sites/{siteId}/report/cards
 ```
 
 `omada_overview` and `omada_wan` also call `GET /openapi/v1/{omadacId}/sites/{siteId}/devices` while resolving gateways for WAN status. That inventory call is listed under `devices/list` for `omada_wan`.
 
 VPN list endpoints require the documented `api-version: v2` header. RF scan results require the same header.
+
+Health and incident reads prefer the current 6.5 paths. On a 6.3 controller the same tools fall back to the documented 6.3 paths: client health detail uses `GET /openapi/v2/{omadacId}/sites/{siteId}/clients/{clientMac}/health/detail`, incident lists omit the `api-version` header, report tabs use `GET .../report/allTabs`, batch device health falls back to per-device `GET` detail, and switch ranking uses `POST .../health/switches/rankingCards`. `GET .../clients/{clientMac}/health/last-health` and the batch health POSTs exist on 6.5 only; a missing newer path is returned as a structured warning. Client health detail on 6.5 uses `GET /openapi/v1/.../health/detail` with `api-version: v2`. Incident list V2 also requires that header.

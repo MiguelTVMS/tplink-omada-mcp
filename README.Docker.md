@@ -76,6 +76,9 @@ The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` kee
 | `omada_audit`           | Site or global audit logs                                   |
 | `omada_msp`             | MSP customers                                               |
 | `omada_wan_speed_test`  | Start a WAN speed test; read results with `omada_wan`       |
+| `omada_health`          | Site, Wi-Fi, device, and client health over time            |
+| `omada_incidents`       | Read-only health incidents, overview, and ranking cards     |
+| `omada_reports`         | Report tabs and card data                                   |
 
 See the capability map and known controller behaviors in the GitHub repository:
 
@@ -93,22 +96,22 @@ Required:
 
 Common optional values:
 
-| Variable                               | Default in this image | Notes                                                                                                                                                                 |
-| -------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OMADA_MSP_ID`                         | —                     | MSP ID for MSP-mode controllers                                                                                                                                       |
-| `OMADA_SITE_ID`                        | —                     | Default site name or ID                                                                                                                                               |
-| `OMADA_STRICT_SSL`                     | `true`                | Set `false` only for local testing                                                                                                                                    |
-| `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                                                                       |
-| `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                                                                       |
-| `OMADA_TOOLSETS`                       | `all`                 | `all`, `enterprise`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp` |
-| `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                                                           |
-| `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                                                                    |
-| `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                                                              |
-| `MCP_HTTP_HEALTHCHECK_PATH`            | `/health`             | Health endpoint                                                                                                                                                       |
-| `MCP_HTTP_ALLOW_CORS`                  | `false`               | CORS is off by default                                                                                                                                                |
-| `MCP_HTTP_ALLOWED_ORIGINS`             | `127.0.0.1,localhost` | Used when CORS is enabled                                                                                                                                             |
-| `MCP_HTTP_MAX_SESSIONS`                | `32`                  | Concurrent session cap                                                                                                                                                |
-| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS`     | `1800000`             | Idle session eviction                                                                                                                                                 |
+| Variable                               | Default in this image | Notes                                                                                                                                                                                      |
+| -------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `OMADA_MSP_ID`                         | —                     | MSP ID for MSP-mode controllers                                                                                                                                                            |
+| `OMADA_SITE_ID`                        | —                     | Default site name or ID                                                                                                                                                                    |
+| `OMADA_STRICT_SSL`                     | `true`                | Set `false` only for local testing                                                                                                                                                         |
+| `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                                                                                            |
+| `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                                                                                            |
+| `OMADA_TOOLSETS`                       | `all`                 | `all`, `enterprise`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
+| `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                                                                                |
+| `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                                                                                         |
+| `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                                                                                   |
+| `MCP_HTTP_HEALTHCHECK_PATH`            | `/health`             | Health endpoint                                                                                                                                                                            |
+| `MCP_HTTP_ALLOW_CORS`                  | `false`               | CORS is off by default                                                                                                                                                                     |
+| `MCP_HTTP_ALLOWED_ORIGINS`             | `127.0.0.1,localhost` | Used when CORS is enabled                                                                                                                                                                  |
+| `MCP_HTTP_MAX_SESSIONS`                | `32`                  | Concurrent session cap                                                                                                                                                                     |
+| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS`     | `1800000`             | Idle session eviction                                                                                                                                                                      |
 
 `MCP_TRANSPORT=stdio` is rejected by this image.
 

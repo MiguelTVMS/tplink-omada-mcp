@@ -1,5 +1,5 @@
 import type { OmadaConnectionConfig } from '../config.js';
-import type { DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
+import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
 import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac } from '../utils/identifiers.js';
 
@@ -12,6 +12,7 @@ export interface Tier2Deps {
     listSites: () => Promise<SiteSummary[]>;
     listDeviceRecords: (site: ResolvedSite, searchKey?: string) => Promise<Array<Record<string, unknown>>>;
     resolveDevice: (site: ResolvedSite, query: string) => Promise<DeviceSummary>;
+    resolveClient: (site: ResolvedSite, query: string) => Promise<ClientSummary>;
     isMspMode: () => boolean;
 }
 

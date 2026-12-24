@@ -192,6 +192,9 @@ describe('branch coverage for smoke-test follow-up', () => {
             getAudit: vi.fn(async () => ({ scope: 'site', logs: [] })),
             getMspCustomers: vi.fn(async () => ({ customers: [], warnings: [{ source: 'msp.customers', message: 'nope' }] })),
             startWanSpeedTest: vi.fn(async () => ({ started: true })),
+            getHealth: vi.fn(async () => ({ view: 'site', warnings: [{ source: 'health.site', message: 'nope' }] })),
+            getIncidents: vi.fn(async () => ({ overview: {}, warnings: [{ source: 'incidents.overview', message: 'nope' }] })),
+            getReports: vi.fn(async () => ({ tabs: [], warnings: [{ source: 'reports.tabs', message: 'nope' }] })),
         };
         registerAllTools(server, client as never);
         const registered = (
@@ -226,6 +229,9 @@ describe('branch coverage for smoke-test follow-up', () => {
         expect((await invoke('omada_msp', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
         await invoke('omada_audit', { scope: 'global' });
         await invoke('omada_wan_speed_test', {});
+        expect((await invoke('omada_health', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_incidents', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_reports', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
         await invoke('omada_get_site', {});
         await invoke('omada_list_sites', { detail: 'full' });
     });

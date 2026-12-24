@@ -575,6 +575,120 @@ export function registerAllTools(
             })
         );
     }
+
+    if (shouldRegister('omada_health')) {
+        server.registerTool(
+            'omada_health',
+            {
+                description: getToolCatalogEntry('omada_health').description,
+                inputSchema: z.object({
+                    site: siteField,
+                    view: z
+                        .enum(['site', 'wifi', 'clients', 'device', 'client'])
+                        .optional()
+                        .describe('Health view. Defaults to site, or to device/client when those identifiers are set.'),
+                    device: z.string().min(1).optional().describe('AP, switch, or gateway name, IP, or MAC.'),
+                    client: z.string().min(1).optional().describe('Client name, IP, or MAC.'),
+                    hours: z.number().int().min(1).max(168).optional().describe('Lookback window in hours. Defaults to 24.'),
+                    start: z.number().int().optional().describe('Start timestamp in milliseconds. Overrides hours.'),
+                    end: z.number().int().optional().describe('End timestamp in milliseconds. Defaults to now.'),
+                    detail: detailField,
+                }),
+                outputSchema: z.object({
+                    site: z.record(z.string(), z.unknown()),
+                    health: z.record(z.string(), z.unknown()),
+                    warnings: z.array(warningSchema).optional(),
+                }),
+                annotations: READ_ONLY_ANNOTATIONS,
+            },
+            wrapToolHandler('omada_health', async ({ site, view, device, client: clientQuery, hours, start, end, detail }) => {
+                const resolved = await client.resolveSite(site);
+                const health = await client.getHealth(resolved, { view, device, client: clientQuery, hours, start, end, detail });
+                const warnings = Array.isArray(health.warnings) ? health.warnings : [];
+                return toToolResult({ site: resolved, health, warnings });
+            })
+        );
+    }
+
+    if (shouldRegister('omada_incidents')) {
+        server.registerTool(
+            'omada_incidents',
+            {
+                description: getToolCatalogEntry('omada_incidents').description,
+                inputSchema: z.object({
+                    site: siteField,
+                    device: z.string().min(1).optional().describe('Optional device name, IP, or MAC.'),
+                    client: z.string().min(1).optional().describe('Optional client name, IP, or MAC.'),
+                    incidentId: z.string().min(1).optional().describe('Optional incident ID for detail.'),
+                    anomalyCode: z.number().int().optional().describe('Optional anomaly code for ranking cards.'),
+                    category: z.number().int().min(11).max(19).optional().describe('Optional incident category 11-19.'),
+                    hours: z.number().int().min(1).max(168).optional(),
+                    start: z.number().int().optional(),
+                    end: z.number().int().optional(),
+                    page: z.number().int().min(1).optional().default(1),
+                    pageSize: z.number().int().min(1).max(100).optional().default(20),
+                    detail: detailField,
+                }),
+                outputSchema: z.object({
+                    site: z.record(z.string(), z.unknown()),
+                    incidents: z.record(z.string(), z.unknown()),
+                    warnings: z.array(warningSchema).optional(),
+                }),
+                annotations: READ_ONLY_ANNOTATIONS,
+            },
+            wrapToolHandler(
+                'omada_incidents',
+                async ({ site, device, client: clientQuery, incidentId, anomalyCode, category, hours, start, end, page, pageSize, detail }) => {
+                    const resolved = await client.resolveSite(site);
+                    const incidents = await client.getIncidents(resolved, {
+                        device,
+                        client: clientQuery,
+                        incidentId,
+                        anomalyCode,
+                        category,
+                        hours,
+                        start,
+                        end,
+                        page,
+                        pageSize,
+                        detail,
+                    });
+                    const warnings = Array.isArray(incidents.warnings) ? incidents.warnings : [];
+                    return toToolResult({ site: resolved, incidents, warnings });
+                }
+            )
+        );
+    }
+
+    if (shouldRegister('omada_reports')) {
+        server.registerTool(
+            'omada_reports',
+            {
+                description: getToolCatalogEntry('omada_reports').description,
+                inputSchema: z.object({
+                    site: siteField,
+                    tab: z.string().min(1).optional().describe('Optional report tab name or ID.'),
+                    hours: z.number().int().min(1).max(168).optional(),
+                    start: z.number().int().optional().describe('Start timestamp in milliseconds.'),
+                    end: z.number().int().optional().describe('End timestamp in milliseconds.'),
+                    topK: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
+                    detail: detailField,
+                }),
+                outputSchema: z.object({
+                    site: z.record(z.string(), z.unknown()),
+                    reports: z.record(z.string(), z.unknown()),
+                    warnings: z.array(warningSchema).optional(),
+                }),
+                annotations: READ_ONLY_ANNOTATIONS,
+            },
+            wrapToolHandler('omada_reports', async ({ site, tab, hours, start, end, topK, detail }) => {
+                const resolved = await client.resolveSite(site);
+                const reports = await client.getReports(resolved, { tab, hours, start, end, topK, detail });
+                const warnings = Array.isArray(reports.warnings) ? reports.warnings : [];
+                return toToolResult({ site: resolved, reports, warnings });
+            })
+        );
+    }
 }
 
 async function safeController(client: OmadaClient): Promise<Record<string, unknown>> {

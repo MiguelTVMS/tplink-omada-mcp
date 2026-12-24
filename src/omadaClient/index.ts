@@ -4,6 +4,7 @@ import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac, pickBestMatch } from '../utils/identifiers.js';
 
 import { AuthManager } from './auth.js';
+import { getHealth, getIncidents, getReports, type HealthQuery, type IncidentQuery, type ReportQuery } from './health.js';
 import { createHttpClient, type HttpClient } from './http.js';
 import { RequestHandler } from './request.js';
 import {
@@ -445,6 +446,18 @@ export class OmadaClient {
         return await startWanSpeedTest(this.tier2(), site, options);
     }
 
+    public async getHealth(site: ResolvedSite, query: HealthQuery = {}): Promise<Record<string, unknown>> {
+        return await getHealth(this.tier2(), site, query);
+    }
+
+    public async getIncidents(site: ResolvedSite, query: IncidentQuery = {}): Promise<Record<string, unknown>> {
+        return await getIncidents(this.tier2(), site, query);
+    }
+
+    public async getReports(site: ResolvedSite, query: ReportQuery = {}): Promise<Record<string, unknown>> {
+        return await getReports(this.tier2(), site, query);
+    }
+
     public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
         const devices = (await this.listDeviceRecords(site)).map((device) => this.toDeviceSummary(device));
         const gateways = devices.filter((device) => (device.type ?? '').toLowerCase().includes('gateway') || device.type === 'osg');
@@ -766,6 +779,7 @@ export class OmadaClient {
             listSites: () => this.listSites(),
             listDeviceRecords: (site, searchKey) => this.listDeviceRecords(site, searchKey),
             resolveDevice: (site, query) => this.resolveDevice(site, query),
+            resolveClient: (site, query) => this.resolveClient(site, query),
             isMspMode: () => this.isMspMode(),
         };
     }

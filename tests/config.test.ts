@@ -168,6 +168,8 @@ describe('loadConfigFromEnv', () => {
             'security',
             'vpn',
             'msp',
+            'health',
+            'reports',
         ]);
         expect(config.toolsetMaxTier).toBe(2);
         expect(config.httpHealthcheckPath).toBe('/health');
@@ -221,6 +223,6 @@ describe('loadConfigFromEnv', () => {
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,wan' }).toolsets).toEqual(['wifi', 'wan']);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsets).toHaveLength(8);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsetMaxTier).toBe(1);
-        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'enterprise' }).toolsets).toHaveLength(11);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'enterprise' }).toolsets).toHaveLength(13);
     });
 });

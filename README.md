@@ -8,7 +8,7 @@
 [![MiguelTVMS/tplink-omada-mcp MCP server](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp)
 [![Docker](https://img.shields.io/docker/v/jmtvms/tplink-omada-mcp?sort=semver&label=docker)](https://hub.docker.com/r/jmtvms/tplink-omada-mcp)
 
-Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, and WAN speed tests.
+Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, health, incidents, reports, and WAN speed tests.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
 
@@ -43,8 +43,11 @@ See [docs/capability-map.md](docs/capability-map.md) for the paired access tree 
 | `omada_audit`           | `events`       | Site or global audit logs                                                                        |
 | `omada_msp`             | `msp`          | MSP customer list and customer detail. Site listing stays on `omada_list_sites`                  |
 | `omada_wan_speed_test`  | `wan`          | Start a WAN gateway speed test. Uses WAN bandwidth while running. Read results with `omada_wan`  |
+| `omada_health`          | `health`       | Site, Wi-Fi, and client health over time, plus AP, switch, gateway, and client health detail     |
+| `omada_incidents`       | `health`       | Read-only device, client, and site health incidents, overview, and ranking cards                 |
+| `omada_reports`         | `reports`      | Report tabs and the cards in those tabs. Does not export or edit reports                         |
 
-Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`. `omada_wan_speed_test` accepts optional `gateway` and `wait`.
+Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`. `omada_wan_speed_test` accepts optional `gateway` and `wait`. `omada_health` accepts `view`, `device`, `client`, `hours`, `start`, and `end`. `omada_incidents` accepts optional `device`, `client`, `incidentId`, `anomalyCode`, and `category`. `omada_reports` accepts optional `tab` and `topK`.
 
 Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default), `enterprise`, and `home`. `all` and `enterprise` enable every domain, including Tier 2. `home` enables the Tier 1 domains and registers only Tier 1 tools.
 
@@ -158,19 +161,19 @@ See [`.env.example`](.env.example) for a copy-paste template. Values below match
 
 ### Omada client
 
-| Variable              | Required      | Default | Notes                                                                                                                                                                        |
-| --------------------- | ------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OMADA_BASE_URL`      | yes           | —       | Controller base URL, for example `https://omada-controller.local:8043`                                                                                                       |
-| `OMADA_OMADAC_ID`     | yes           | —       | Controller or customer Omada ID                                                                                                                                              |
-| `OMADA_MSP_ID`        | no            | —       | MSP ID for MSP-mode controllers                                                                                                                                              |
-| `OMADA_API_KEY`       | one auth mode | —       | Static API key starting with `AK-`. Recommended on 6.4+                                                                                                                      |
-| `OMADA_CLIENT_ID`     | one auth mode | —       | OAuth2 client ID. Required with `OMADA_CLIENT_SECRET` when no API key is set                                                                                                 |
-| `OMADA_CLIENT_SECRET` | one auth mode | —       | OAuth2 client secret                                                                                                                                                         |
-| `OMADA_SITE_ID`       | no            | —       | Default site name or ID                                                                                                                                                      |
-| `OMADA_STRICT_SSL`    | no            | `true`  | Set `false` only for local testing                                                                                                                                           |
-| `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                                                            |
-| `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                                                         |
-| `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `enterprise`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp` |
+| Variable              | Required      | Default | Notes                                                                                                                                                                                             |
+| --------------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OMADA_BASE_URL`      | yes           | —       | Controller base URL, for example `https://omada-controller.local:8043`                                                                                                                            |
+| `OMADA_OMADAC_ID`     | yes           | —       | Controller or customer Omada ID                                                                                                                                                                   |
+| `OMADA_MSP_ID`        | no            | —       | MSP ID for MSP-mode controllers                                                                                                                                                                   |
+| `OMADA_API_KEY`       | one auth mode | —       | Static API key starting with `AK-`. Recommended on 6.4+                                                                                                                                           |
+| `OMADA_CLIENT_ID`     | one auth mode | —       | OAuth2 client ID. Required with `OMADA_CLIENT_SECRET` when no API key is set                                                                                                                      |
+| `OMADA_CLIENT_SECRET` | one auth mode | —       | OAuth2 client secret                                                                                                                                                                              |
+| `OMADA_SITE_ID`       | no            | —       | Default site name or ID                                                                                                                                                                           |
+| `OMADA_STRICT_SSL`    | no            | `true`  | Set `false` only for local testing                                                                                                                                                                |
+| `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                                                                                 |
+| `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                                                                              |
+| `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `enterprise`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
 
 Provide `OMADA_API_KEY`, or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
 
