@@ -183,6 +183,18 @@ describe('branch coverage for smoke-test follow-up', () => {
             getNetwork: vi.fn(async () => ({ lans: [] })),
             getEvents: vi.fn(async () => ({ alerts: [] })),
             troubleshoot: vi.fn(async () => ({ kind: 'device', warnings: [{ source: 'device.timeline', message: 'nope' }] })),
+            getFleet: vi.fn(async () => ({ sites: [], warnings: [{ source: 'msp.customers', message: 'nope' }] })),
+            getSwitchPorts: vi.fn(async () => ({ overview: [], warnings: [{ source: 'switch.overview', message: 'nope' }] })),
+            getSecurityPolicy: vi.fn(async () => ({ firewall: {}, warnings: [{ source: 'security.firewall', message: 'nope' }] })),
+            getVpn: vi.fn(async () => ({ siteToSite: [], warnings: [{ source: 'vpn.s2s', message: 'nope' }] })),
+            getRf: vi.fn(async () => ({ channels: {}, warnings: [{ source: 'rf.channels', message: 'nope' }] })),
+            getFirmware: vi.fn(async () => ({ models: [], warnings: [{ source: 'firmware.models', message: 'nope' }] })),
+            getAudit: vi.fn(async () => ({ scope: 'site', logs: [] })),
+            getMspCustomers: vi.fn(async () => ({ customers: [], warnings: [{ source: 'msp.customers', message: 'nope' }] })),
+            startWanSpeedTest: vi.fn(async () => ({ started: true })),
+            getHealth: vi.fn(async () => ({ view: 'site', warnings: [{ source: 'health.site', message: 'nope' }] })),
+            getIncidents: vi.fn(async () => ({ overview: {}, warnings: [{ source: 'incidents.overview', message: 'nope' }] })),
+            getReports: vi.fn(async () => ({ tabs: [], warnings: [{ source: 'reports.tabs', message: 'nope' }] })),
         };
         registerAllTools(server, client as never);
         const registered = (
@@ -208,6 +220,18 @@ describe('branch coverage for smoke-test follow-up', () => {
         expect((await invoke('omada_wan', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
         await invoke('omada_events', {});
         expect((await invoke('omada_troubleshoot', { target: 'AP' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_fleet', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_switch_ports', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_security_policy', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_vpn', {})).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_rf', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_firmware', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_msp', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        await invoke('omada_audit', { scope: 'global' });
+        await invoke('omada_wan_speed_test', {});
+        expect((await invoke('omada_health', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_incidents', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
+        expect((await invoke('omada_reports', { detail: 'full' })).structuredContent.warnings).toHaveLength(1);
         await invoke('omada_get_site', {});
         await invoke('omada_list_sites', { detail: 'full' });
     });

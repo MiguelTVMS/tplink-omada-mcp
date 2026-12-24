@@ -27,7 +27,7 @@ function section(markdown: string, start: string, end?: string): string {
     return markdown.slice(from, endIndex < 0 ? markdown.length : endIndex);
 }
 
-const CAPABILITY_PATH = /(?<![/\w-])((?:sites|devices|clients|wifi|network|wan|events|troubleshoot|security|vpn|msp)\/[a-z0-9-]+)\b/;
+const CAPABILITY_PATH = /(?<![/\w-])((?:sites|devices|clients|wifi|network|wan|events|troubleshoot|security|vpn|msp|health|reports)\/[a-z0-9-]+)\b/;
 
 function parseAccessTree(markdown: string): AccessLeaf[] {
     const tree = section(markdown, '## Section 1', '## Section 2');
@@ -37,7 +37,7 @@ function parseAccessTree(markdown: string): AccessLeaf[] {
         if (!match?.[1]) {
             continue;
         }
-        if (!line.includes('[read]') && !line.includes('[write]')) {
+        if (!line.includes('[read]') && !line.includes('[write]') && !line.includes('[action]')) {
             continue;
         }
         leaves.push({

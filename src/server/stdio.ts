@@ -7,10 +7,10 @@ import { logger } from '../utils/logger.js';
 
 import { createServer } from './common.js';
 
-export async function startStdioServer(client: OmadaClient, toolsets?: readonly ToolsetDomain[]): Promise<void> {
+export async function startStdioServer(client: OmadaClient, toolsets?: readonly ToolsetDomain[], maxTier: 1 | 2 = 2): Promise<void> {
     logger.info('Starting stdio server');
     const server = createServer();
-    registerAllTools(server, client, toolsets);
+    registerAllTools(server, client, toolsets, maxTier);
     const transport = new StdioServerTransport();
     await server.connect(transport);
     logger.info('Stdio server connected');

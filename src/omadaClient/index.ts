@@ -2,10 +2,24 @@ import type { OmadaConnectionConfig } from '../config.js';
 import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
 import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac, pickBestMatch } from '../utils/identifiers.js';
+import { preferFallbackFailure } from '../utils/permission-errors.js';
 
 import { AuthManager } from './auth.js';
+import { getHealth, getIncidents, getReports, type HealthQuery, type IncidentQuery, type ReportQuery } from './health.js';
 import { createHttpClient, type HttpClient } from './http.js';
 import { RequestHandler } from './request.js';
+import {
+    getAudit,
+    getFirmware,
+    getFleet,
+    getMspCustomers,
+    getRf,
+    getSecurityPolicy,
+    getSwitchPorts,
+    getVpn,
+    startWanSpeedTest,
+    type Tier2Deps,
+} from './tier2.js';
 
 const MSP_FORBIDDEN_CODES = new Set([-1005, -1007]);
 
@@ -391,6 +405,60 @@ export class OmadaClient {
         return { lans, dhcpReservations: dhcp, dnsRules: dns };
     }
 
+    public async getFleet(detail: DetailLevel = 'summary'): Promise<Record<string, unknown>> {
+        return await getFleet(this.tier2(), detail);
+    }
+
+    public async getSwitchPorts(site: ResolvedSite, query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getSwitchPorts(this.tier2(), site, query, detail);
+    }
+
+    public async getSecurityPolicy(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getSecurityPolicy(this.tier2(), site, detail);
+    }
+
+    public async getVpn(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getVpn(this.tier2(), site, detail);
+    }
+
+    public async getRf(site: ResolvedSite, query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getRf(this.tier2(), site, query, detail);
+    }
+
+    public async getFirmware(siteId: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getFirmware(this.tier2(), siteId, detail);
+    }
+
+    public async getAudit(
+        site: ResolvedSite | undefined,
+        options: { scope?: 'site' | 'global'; searchKey?: string; page?: number; pageSize?: number }
+    ): Promise<Record<string, unknown>> {
+        return await getAudit(this.tier2(), site, options);
+    }
+
+    public async getMspCustomers(query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getMspCustomers(this.tier2(), query, detail);
+    }
+
+    public async startWanSpeedTest(
+        site: ResolvedSite,
+        options: { gateway?: string; wait?: boolean; pollIntervalMs?: number; maxPolls?: number } = {}
+    ): Promise<Record<string, unknown>> {
+        return await startWanSpeedTest(this.tier2(), site, options);
+    }
+
+    public async getHealth(site: ResolvedSite, query: HealthQuery = {}): Promise<Record<string, unknown>> {
+        return await getHealth(this.tier2(), site, query);
+    }
+
+    public async getIncidents(site: ResolvedSite, query: IncidentQuery = {}): Promise<Record<string, unknown>> {
+        return await getIncidents(this.tier2(), site, query);
+    }
+
+    public async getReports(site: ResolvedSite, query: ReportQuery = {}): Promise<Record<string, unknown>> {
+        return await getReports(this.tier2(), site, query);
+    }
+
     public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
         const devices = (await this.listDeviceRecords(site)).map((device) => this.toDeviceSummary(device));
         const gateways = devices.filter((device) => (device.type ?? '').toLowerCase().includes('gateway') || device.type === 'osg');
@@ -405,13 +473,7 @@ export class OmadaClient {
                 warnings,
                 'wan.status'
             );
-            const speedTest = await this.safeGet(
-                this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId),
-                undefined,
-                undefined,
-                warnings,
-                'wan.speedTest'
-            );
+            const speedTest = await this.readGatewaySpeedTest(site, mac, warnings);
             wan.push({
                 gateway: { name: gateway.name, mac: gateway.mac, ip: gateway.ip },
                 status,
@@ -703,6 +765,45 @@ export class OmadaClient {
             lastSeen: info.lastSeen,
             uptime: info.uptime,
         };
+    }
+
+    private tier2(): Tier2Deps {
+        return {
+            request: this.request,
+            config: this.config,
+            listSites: () => this.listSites(),
+            listDeviceRecords: (site, searchKey) => this.listDeviceRecords(site, searchKey),
+            resolveDevice: (site, query) => this.resolveDevice(site, query),
+            resolveClient: (site, query) => this.resolveClient(site, query),
+            isMspMode: () => this.isMspMode(),
+        };
+    }
+
+    private async readGatewaySpeedTest(site: ResolvedSite, mac: string, warnings: ToolWarning[]): Promise<unknown> {
+        const paths = [
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speedTestResult`, site.omadacId),
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/gateways/${mac}/speed-test-result`, site.omadacId),
+        ];
+        let lastMessage = 'Speed test result could not be read.';
+        for (const path of paths) {
+            try {
+                const response = await this.request.get<OmadaApiResponse<unknown>>(path);
+                if (response.errorCode === 0) {
+                    return response.result ?? null;
+                }
+                lastMessage = preferFallbackFailure(
+                    lastMessage === 'Speed test result could not be read.' ? undefined : lastMessage,
+                    sanitizeErrorText(response.msg, `Optional request failed with errorCode ${response.errorCode}`)
+                );
+            } catch (error) {
+                lastMessage = preferFallbackFailure(
+                    lastMessage === 'Speed test result could not be read.' ? undefined : lastMessage,
+                    sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed')
+                );
+            }
+        }
+        warnings.push({ source: 'wan.speedTest', message: lastMessage });
+        return null;
     }
 
     private async safeGet(

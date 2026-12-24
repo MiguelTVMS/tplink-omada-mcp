@@ -30,11 +30,23 @@ function createClient(): OmadaClient {
         getNetwork: vi.fn(async () => ({ lans: [] })),
         getEvents: vi.fn(async () => ({ alerts: [] })),
         troubleshoot: vi.fn(async () => ({ kind: 'device' })),
+        getFleet: vi.fn(async () => ({ sites: [], warnings: [] })),
+        getSwitchPorts: vi.fn(async () => ({ overview: [], warnings: [] })),
+        getSecurityPolicy: vi.fn(async () => ({ firewall: {}, warnings: [] })),
+        getVpn: vi.fn(async () => ({ siteToSite: [], warnings: [] })),
+        getRf: vi.fn(async () => ({ channels: {}, warnings: [] })),
+        getFirmware: vi.fn(async () => ({ models: [], warnings: [] })),
+        getAudit: vi.fn(async () => ({ scope: 'site', logs: [] })),
+        getMspCustomers: vi.fn(async () => ({ customers: [], warnings: [] })),
+        startWanSpeedTest: vi.fn(async () => ({ started: true })),
+        getHealth: vi.fn(async () => ({ view: 'site', warnings: [] })),
+        getIncidents: vi.fn(async () => ({ overview: {}, warnings: [] })),
+        getReports: vi.fn(async () => ({ tabs: [], warnings: [] })),
     } as unknown as OmadaClient;
 }
 
 describe('tools', () => {
-    it('registers the read-only tools and executes them', async () => {
+    it('registers the intent tools and executes them', async () => {
         const server = createServer();
         const client = createClient();
         registerAllTools(server, client);
@@ -42,22 +54,38 @@ describe('tools', () => {
         const registered = (server as unknown as { _registeredTools: Record<string, { handler: Function; annotations?: unknown }> })._registeredTools;
         expect(Object.keys(registered).sort()).toEqual(
             [
+                'omada_audit',
                 'omada_events',
                 'omada_find_clients',
+                'omada_firmware',
+                'omada_fleet',
                 'omada_get_client',
                 'omada_get_device',
                 'omada_get_site',
                 'omada_list_devices',
                 'omada_list_sites',
+                'omada_msp',
                 'omada_network',
                 'omada_overview',
+                'omada_rf',
+                'omada_security_policy',
+                'omada_switch_ports',
                 'omada_troubleshoot',
+                'omada_vpn',
                 'omada_wan',
+                'omada_wan_speed_test',
+                'omada_health',
+                'omada_incidents',
+                'omada_reports',
                 'omada_wifi',
             ].sort()
         );
 
-        for (const tool of Object.values(registered)) {
+        for (const [name, tool] of Object.entries(registered)) {
+            if (name === 'omada_wan_speed_test') {
+                expect(tool.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
+                continue;
+            }
             expect(tool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, idempotentHint: true });
         }
 
@@ -94,6 +122,20 @@ describe('tools', () => {
         expect((await invoke('omada_wan', {})).structuredContent).toHaveProperty('wan');
         expect((await invoke('omada_events', { kind: 'alerts' })).structuredContent).toHaveProperty('events');
         expect((await invoke('omada_troubleshoot', { target: 'AP' })).structuredContent).toHaveProperty('diagnosis');
+        expect((await invoke('omada_fleet', {})).structuredContent).toHaveProperty('fleet');
+        expect((await invoke('omada_switch_ports', { switch: 'SW' })).structuredContent).toHaveProperty('ports');
+        expect((await invoke('omada_security_policy', {})).structuredContent).toHaveProperty('policy');
+        expect((await invoke('omada_vpn', { detail: 'full' })).structuredContent).toHaveProperty('vpn');
+        expect((await invoke('omada_rf', { ap: 'AP' })).structuredContent).toHaveProperty('rf');
+        expect((await invoke('omada_firmware', { site: 'Home' })).structuredContent).toHaveProperty('firmware');
+        expect((await invoke('omada_firmware', {})).structuredContent).toHaveProperty('firmware');
+        expect((await invoke('omada_audit', { scope: 'global' })).structuredContent).toHaveProperty('audit');
+        expect((await invoke('omada_audit', {})).structuredContent).toHaveProperty('audit');
+        expect((await invoke('omada_msp', { query: 'Tenant' })).structuredContent).toHaveProperty('msp');
+        expect((await invoke('omada_wan_speed_test', { wait: false })).structuredContent).toHaveProperty('speedTest');
+        expect((await invoke('omada_health', {})).structuredContent).toHaveProperty('health');
+        expect((await invoke('omada_incidents', { device: 'AP' })).structuredContent).toHaveProperty('incidents');
+        expect((await invoke('omada_reports', { tab: 'Overview' })).structuredContent).toHaveProperty('reports');
     });
 
     it('returns tool errors without throwing', async () => {

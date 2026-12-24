@@ -66,6 +66,7 @@ export function isExpectedUserError(message: string): boolean {
         normalized.includes('multiple sites') ||
         normalized.includes('no sites were returned') ||
         normalized.includes('pass site as') ||
-        normalized.includes('invalid environment configuration')
+        normalized.includes('invalid environment configuration') ||
+        normalized.includes('lack of permission')
     );
 }

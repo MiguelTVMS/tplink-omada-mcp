@@ -5,11 +5,18 @@ import { z } from 'zod';
 import { SERVER_INSTRUCTIONS } from '../tools/catalog.js';
 import { isExpectedUserError, looksLikeHtml, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
+import { runWithToolName } from '../utils/tool-context.js';
 
 export const READ_ONLY_ANNOTATIONS = {
     readOnlyHint: true,
     destructiveHint: false,
     idempotentHint: true,
+} as const;
+
+export const SPEED_TEST_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
 } as const;
 
 export const siteField = z
@@ -42,27 +49,29 @@ export function toToolError(error: unknown): CallToolResult {
 
 export function wrapToolHandler<Args>(name: string, handler: (args: Args) => Promise<CallToolResult>): (args: Args) => Promise<CallToolResult> {
     return async (args: Args): Promise<CallToolResult> => {
-        logger.info('Tool invoked', { tool: name });
-        try {
-            const result = await handler(args);
-            logger.info('Tool completed', { tool: name });
-            return result;
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            const safeMessage = looksLikeHtml(message) ? sanitizeErrorText(message, 'Omada request failed') : message;
-            if (isExpectedUserError(safeMessage)) {
-                logger.info('Tool failed', {
-                    tool: name,
-                    error: safeMessage,
-                });
-            } else {
-                logger.error('Tool failed', {
-                    tool: name,
-                    error: safeMessage,
-                });
+        return await runWithToolName(name, async () => {
+            logger.info('Tool invoked', { tool: name });
+            try {
+                const result = await handler(args);
+                logger.info('Tool completed', { tool: name });
+                return result;
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                const safeMessage = looksLikeHtml(message) ? sanitizeErrorText(message, 'Omada request failed') : message;
+                if (isExpectedUserError(safeMessage)) {
+                    logger.info('Tool failed', {
+                        tool: name,
+                        error: safeMessage,
+                    });
+                } else {
+                    logger.error('Tool failed', {
+                        tool: name,
+                        error: safeMessage,
+                    });
+                }
+                return toToolError(error);
             }
-            return toToolError(error);
-        }
+        });
     };
 }
 
