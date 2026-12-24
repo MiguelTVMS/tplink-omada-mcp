@@ -332,16 +332,13 @@ export async function startWanSpeedTest(
         throw new Error('No WAN port UUIDs or virtual WAN IDs were returned for this gateway, so a speed test cannot be started.');
     }
 
-    const startResponse = await deps.request.post<OmadaApiResponse<{ deviceMac?: string }>>(sitePath(deps, site, `/gateways/${mac}/speed-test`), {
-        body: { portUuidList, virtualWanIdList },
-    });
-    const started = deps.request.ensureSuccess(startResponse);
+    const started = await postSpeedTestStart(deps, site, mac, { portUuidList, virtualWanIdList });
     const wait = options.wait ?? true;
     let latest: unknown = null;
     if (wait) {
         latest = await pollSpeedTest(deps, site, mac, options.pollIntervalMs ?? SPEED_TEST_POLL_MS, options.maxPolls ?? SPEED_TEST_MAX_POLLS);
     } else {
-        latest = await safeGet(deps, sitePath(deps, site, `/gateways/${mac}/speed-test-result`), {}, undefined, undefined, 'wan.speedTest');
+        latest = await readSpeedTestResult(deps, site, mac, false);
     }
 
     return {
@@ -424,10 +421,47 @@ async function collectVirtualWanIds(deps: Tier2Deps, site: ResolvedSite, interne
     return [...ids];
 }
 
+async function postSpeedTestStart(
+    deps: Tier2Deps,
+    site: ResolvedSite,
+    mac: string,
+    body: { portUuidList: string[]; virtualWanIdList: string[] }
+): Promise<{ deviceMac?: string }> {
+    const paths = [sitePath(deps, site, `/gateways/${mac}/speedTest`), sitePath(deps, site, `/gateways/${mac}/speed-test`)];
+    const failures: string[] = [];
+    for (const path of paths) {
+        try {
+            const response = await deps.request.post<OmadaApiResponse<{ deviceMac?: string }>>(path, { body });
+            return deps.request.ensureSuccess(response);
+        } catch (error) {
+            failures.push(sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Speed test start failed'));
+        }
+    }
+    throw new Error(
+        `Gateway WAN speed test could not be started. Tried POST .../gateways/{gatewayMac}/speedTest and POST .../gateways/{gatewayMac}/speed-test. ${failures.join(' ')}`
+    );
+}
+
+async function readSpeedTestResult(deps: Tier2Deps, site: ResolvedSite, mac: string, required: boolean): Promise<unknown> {
+    const paths = [sitePath(deps, site, `/gateways/${mac}/speedTestResult`), sitePath(deps, site, `/gateways/${mac}/speed-test-result`)];
+    let lastError: unknown;
+    for (const path of paths) {
+        try {
+            return await requiredGet(deps, path);
+        } catch (error) {
+            lastError = error;
+        }
+    }
+    if (required) {
+        throw lastError instanceof Error ? lastError : new Error('Speed test result could not be read.');
+    }
+    return null;
+}
+
 async function pollSpeedTest(deps: Tier2Deps, site: ResolvedSite, mac: string, intervalMs: number, maxPolls: number): Promise<unknown> {
     let latest: unknown = null;
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
-        latest = await requiredGet(deps, sitePath(deps, site, `/gateways/${mac}/speed-test-result`));
+        latest = await readSpeedTestResult(deps, site, mac, true);
         const status = asRecord(latest).status;
         if (status !== 2) {
             return latest;

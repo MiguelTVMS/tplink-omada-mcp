@@ -255,12 +255,7 @@ export async function getReports(deps: Tier2Deps, site: ResolvedSite, query: Rep
     const window = resolveWindow(query);
     const detail = query.detail ?? 'summary';
     const topK = normalizeTopK(query.topK);
-    const tabsPayload = await readGetOrFallback(
-        deps,
-        [{ path: sitePath(deps, site, '/report/all-tabs') }, { path: sitePath(deps, site, '/report/allTabs') }],
-        warnings,
-        'reports.tabs'
-    );
+    const tabsPayload = await readReportTabs(deps, site, warnings);
     const tabs = normalizeTabs(tabsPayload);
     const selected = selectTab(tabs, query.tab);
     if (query.tab && !selected) {
@@ -666,6 +661,27 @@ async function readOptionalGet(deps: Tier2Deps, path: string, warnings: ToolWarn
         return attempt.result;
     }
     warnings.push({ source, message: missingMessage });
+    return null;
+}
+
+async function readReportTabs(deps: Tier2Deps, site: ResolvedSite, warnings: ToolWarning[]): Promise<unknown> {
+    const current = await tryGet(deps, sitePath(deps, site, '/report/all-tabs'), {});
+    if (current.ok && normalizeTabs(current.result).length > 0) {
+        return current.result;
+    }
+
+    const fallback = await tryGet(deps, sitePath(deps, site, '/report/allTabs'), {});
+    if (fallback.ok && normalizeTabs(fallback.result).length > 0) {
+        return fallback.result;
+    }
+    if (fallback.ok) {
+        return fallback.result;
+    }
+    if (current.ok) {
+        return current.result;
+    }
+
+    warnings.push({ source: 'reports.tabs', message: fallback.message });
     return null;
 }
 

@@ -54,7 +54,7 @@ omada-mcp/
 │   ├── wan/speed-test                  [read]  [tier-1] [6.3+] ✅
 │   ├── wan/isp-load                    [read]  [tier-1] [6.3+] ✅
 │   ├── wan/port-forwards               [read]  [tier-1] [6.3+] ✅
-│   ├── wan/speed-test-start            [action] [tier-2] [6.4+] ✅
+│   ├── wan/speed-test-start            [action] [tier-2] [6.3+] ✅
 │   └── wan/port-forward-create         [write] [tier-3] [6.3+] ⏳
 ├── events/
 │   ├── events/alerts                   [read]  [tier-1] [6.3+] ✅
@@ -86,7 +86,7 @@ omada-mcp/
 
 `sites/list` already covers MSP site listing (`GET /openapi/v1/msp/{mspId}/sites`). The planned `msp/sites` leaf is reserved for later MSP administration capabilities and is not a second site-list tool.
 
-`wan/speed-test-start` starts a gateway WAN speed test. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result.
+`wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result.
 
 ## Section 2 — Tool-to-API Tree (`tools/`)
 
@@ -290,8 +290,10 @@ tools/
 │   ├── wan/speed-test-start
 │   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/internet
 │   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/available-virtual-wans
+│   │   ├── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTest
 │   │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test
 │   └── wan/speed-test
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult
 │       └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
 ├── omada_health
 │   ├── devices/list
@@ -356,4 +358,4 @@ tools/
 
 VPN list endpoints require the documented `api-version: v2` header. RF scan results require the same header.
 
-Health and incident reads prefer the current 6.5 paths. On a 6.3 controller the same tools fall back to the documented 6.3 paths: client health detail uses `GET /openapi/v2/{omadacId}/sites/{siteId}/clients/{clientMac}/health/detail`, incident lists omit the `api-version` header, report tabs use `GET .../report/allTabs`, batch device health falls back to per-device `GET` detail, and switch ranking uses `POST .../health/switches/rankingCards`. `GET .../clients/{clientMac}/health/last-health` and the batch health POSTs exist on 6.5 only; a missing newer path is returned as a structured warning. Client health detail on 6.5 uses `GET /openapi/v1/.../health/detail` with `api-version: v2`. Incident list V2 also requires that header.
+Health and incident reads prefer the current 6.5 paths. On a 6.3 controller the same tools fall back to the documented 6.3 paths: client health detail uses `GET /openapi/v2/{omadacId}/sites/{siteId}/clients/{clientMac}/health/detail`, incident lists omit the `api-version` header, report tabs fall through to `GET .../report/allTabs` when `GET .../report/all-tabs` fails or returns an empty result, batch device health falls back to per-device `GET` detail, and switch ranking uses `POST .../health/switches/rankingCards`. `GET .../clients/{clientMac}/health/last-health` and the batch health POSTs exist on 6.5 only; a missing newer path is returned as a structured warning. Client health detail on 6.5 uses `GET /openapi/v1/.../health/detail` with `api-version: v2`. Incident list V2 also requires that header.

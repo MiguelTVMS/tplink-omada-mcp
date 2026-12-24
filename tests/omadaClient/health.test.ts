@@ -247,6 +247,107 @@ describe('health, incident, and report reads', () => {
         await expect(omada.getReports(site, { ...window, tab: 'missing' })).rejects.toThrow(/was not found/);
     });
 
+    it('falls through to allTabs when all-tabs succeeds with an empty result, then reads those cards', async () => {
+        const { omada, requests } = clientWith((url) => {
+            if (url.includes('/report/all-tabs')) {
+                return { errorCode: 0, msg: 'Success.', result: null };
+            }
+            if (url.includes('/report/allTabs')) {
+                return omadaOk({
+                    reportTabVOs: [
+                        { tabId: 'summary', name: 'Summary', cards: ['overviewSummary'] },
+                        { tabId: 'wired', name: 'Wired', cards: ['wiredTraffic'] },
+                        { tabId: 'wireless', name: 'Wireless', cards: ['wifiHealth'] },
+                        { tabId: 'client', name: 'Client&Application', cards: ['clientTraffic'] },
+                        { tabId: 'internal', name: 'Internal Traffic', cards: ['trafficSummary'] },
+                    ],
+                });
+            }
+            if (url.includes('/report/summary')) {
+                return omadaOk({ tabId: 'summary', name: 'Summary', cards: ['overviewSummary'] });
+            }
+            if (url.includes('/report/cards')) {
+                return omadaOk({ overviewSummary: { clients: 4 } });
+            }
+            return omadaOk({});
+        });
+
+        const reports = await omada.getReports(site, { ...window, detail: 'summary' });
+        expect(reports.tabs).toEqual([
+            { tabId: 'summary', name: 'Summary', cardCount: 1 },
+            { tabId: 'wired', name: 'Wired', cardCount: 1 },
+            { tabId: 'wireless', name: 'Wireless', cardCount: 1 },
+            { tabId: 'client', name: 'Client&Application', cardCount: 1 },
+            { tabId: 'internal', name: 'Internal Traffic', cardCount: 1 },
+        ]);
+        expect(requests.some((item) => item.url.includes('/report/all-tabs'))).toBe(true);
+        expect(requests.some((item) => item.url.includes('/report/allTabs'))).toBe(true);
+        expect(requests.some((item) => item.url.includes('/report/summary'))).toBe(true);
+        const cardCall = requests.find((item) => item.url.includes('/report/cards'));
+        expect(cardCall?.init.method).toBe('POST');
+        expect(JSON.parse(String(cardCall?.init.body))).toMatchObject({
+            start: Math.floor(window.start / 1000),
+            end: Math.floor(window.end / 1000),
+            cards: [{ type: 'overviewSummary', topK: 5 }],
+        });
+        expect((reports.selected as Array<{ cards: unknown }>)[0]?.cards).toMatchObject({ overviewSummary: { clients: 4 } });
+    });
+
+    it('keeps a real all-tabs list and does not call allTabs', async () => {
+        const { omada, requests } = clientWith((url) => {
+            if (url.includes('/report/all-tabs')) {
+                return omadaOk({
+                    reportTabVOs: [{ tabId: 'summary', name: 'Summary', cards: ['overviewSummary'] }],
+                });
+            }
+            if (url.includes('/report/allTabs')) {
+                return omadaOk({ reportTabVOs: [{ tabId: 'legacy', name: 'Legacy', cards: ['legacy'] }] });
+            }
+            if (url.includes('/report/summary')) {
+                return omadaOk({ tabId: 'summary', name: 'Summary', cards: ['overviewSummary'] });
+            }
+            if (url.includes('/report/cards')) {
+                return omadaOk({ overviewSummary: { clients: 2 } });
+            }
+            return omadaOk({});
+        });
+
+        const reports = await omada.getReports(site, { ...window, detail: 'summary' });
+        expect(reports.tabs).toEqual([{ tabId: 'summary', name: 'Summary', cardCount: 1 }]);
+        expect(requests.some((item) => item.url.includes('/report/allTabs'))).toBe(false);
+        expect(requests.some((item) => item.url.includes('/report/cards'))).toBe(true);
+    });
+
+    it('keeps an empty tab list when all-tabs and allTabs both succeed with no tabs', async () => {
+        const { omada } = clientWith((url) => {
+            if (url.includes('/report/all-tabs')) {
+                return omadaOk({ reportTabVOs: [] });
+            }
+            if (url.includes('/report/allTabs')) {
+                return omadaOk([]);
+            }
+            return omadaOk({});
+        });
+        const reports = await omada.getReports(site, window);
+        expect(reports.tabs).toEqual([]);
+        expect(reports.warnings).toEqual([]);
+    });
+
+    it('keeps an empty all-tabs result when the allTabs fallback fails', async () => {
+        const { omada } = clientWith((url) => {
+            if (url.includes('/report/all-tabs')) {
+                return { errorCode: 0, msg: 'Success.', result: null };
+            }
+            if (url.includes('/report/allTabs')) {
+                return { errorCode: -1, msg: 'allTabs missing' };
+            }
+            return omadaOk({});
+        });
+        const reports = await omada.getReports(site, window);
+        expect(reports.tabs).toEqual([]);
+        expect(reports.warnings).toEqual([]);
+    });
+
     it('warns when both current and fallback report tab lists fail', async () => {
         const { omada } = clientWith(() => ({ errorCode: -1, msg: 'reports unavailable' }));
         const reports = await omada.getReports(site, window);

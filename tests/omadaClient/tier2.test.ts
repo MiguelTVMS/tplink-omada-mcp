@@ -31,6 +31,14 @@ function devicesPayload() {
     });
 }
 
+function isSpeedTestStart(url: string, init: RequestInit): boolean {
+    return init.method === 'POST' && (url.includes('/speedTest') || (url.includes('/speed-test') && !url.includes('/speed-test-result')));
+}
+
+function isSpeedTestResult(url: string): boolean {
+    return url.includes('/speedTestResult') || url.includes('/speed-test-result');
+}
+
 describe('Tier 2 client methods', () => {
     it('builds a fleet summary and skips MSP customers outside MSP mode', async () => {
         const omada = clientWith((url) => {
@@ -349,10 +357,10 @@ describe('Tier 2 client methods', () => {
             if (url.includes('/available-virtual-wans')) {
                 return omadaOk({ wanPorts: [{ virtualWanId: 'vw-2' }] });
             }
-            if (url.includes('/speed-test') && init.method === 'POST') {
+            if (isSpeedTestStart(url, init)) {
                 return omadaOk({});
             }
-            if (url.includes('/speed-test-result')) {
+            if (isSpeedTestResult(url)) {
                 return omadaOk({ status: 1, portSpeedResults: [{ down: 900 }] });
             }
             return omadaOk({});
@@ -368,7 +376,7 @@ describe('Tier 2 client methods', () => {
             if (url.includes('/internet')) {
                 return omadaOk({ portUuids: ['wan-9'] });
             }
-            if (url.includes('/speed-test') && init.method === 'POST') {
+            if (isSpeedTestStart(url, init)) {
                 return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-04' });
             }
             return omadaOk({ status: 1 });
@@ -395,10 +403,10 @@ describe('Tier 2 client methods', () => {
             if (url.includes('/available-virtual-wans')) {
                 return jsonResponse(omadaOk({ wanPorts: [{ id: 'vw-1', virtualWanId: 'legacy' }] }));
             }
-            if (url.includes('/speed-test') && init.method === 'POST') {
+            if (isSpeedTestStart(url, init)) {
                 return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
             }
-            if (url.includes('/speed-test-result')) {
+            if (isSpeedTestResult(url)) {
                 polls += 1;
                 return jsonResponse(omadaOk({ status: polls === 1 ? 2 : 1, portSpeedResults: [{ down: 940, up: 910, time: 10 }] }));
             }
@@ -410,7 +418,8 @@ describe('Tier 2 client methods', () => {
         const result = await pending;
         expect(result).toMatchObject({ started: true, deviceMac: 'AA-BB-CC-DD-EE-03', portUuidList: ['wan-1'] });
         expect(result.latest).toMatchObject({ status: 1 });
-        const start = requests.find((item) => item.url.includes('/speed-test') && item.init.method === 'POST');
+        const start = requests.find((item) => isSpeedTestStart(item.url, item.init));
+        expect(start?.url).toContain('/speedTest');
         expect(start?.init.body).toBe(JSON.stringify({ portUuidList: ['wan-1'], virtualWanIdList: ['vw-1', 'legacy'] }));
         vi.useRealTimers();
     });
@@ -428,10 +437,10 @@ describe('Tier 2 client methods', () => {
                     portOnlineStatus: { wanOnlineStatus: [{ portUuid: 'wan-2' }] },
                 });
             }
-            if (url.includes('/speed-test') && init.method === 'POST') {
+            if (isSpeedTestStart(url, init)) {
                 return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
             }
-            if (url.includes('/speed-test-result')) {
+            if (isSpeedTestResult(url)) {
                 return omadaOk({ status: 0 });
             }
             return omadaOk({});
@@ -484,10 +493,10 @@ describe('Tier 2 client methods', () => {
             if (url.includes('/internet')) {
                 return omadaOk({ portUuids: ['wan-1'] });
             }
-            if (url.includes('/speed-test') && init.method === 'POST') {
+            if (isSpeedTestStart(url, init)) {
                 return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
             }
-            if (url.includes('/speed-test-result')) {
+            if (isSpeedTestResult(url)) {
                 return omadaOk({ status: 2 });
             }
             return omadaOk({});
@@ -496,5 +505,111 @@ describe('Tier 2 client methods', () => {
         await vi.runAllTimersAsync();
         await expect(pending).resolves.toMatchObject({ latest: { status: 2 } });
         vi.useRealTimers();
+    });
+
+    it('starts and reads a WAN speed test on the Omada 6.3 camelCase paths', async () => {
+        const { client, requests } = createMockHttp((url, init) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/internet')) {
+                return jsonResponse(omadaOk({ portUuids: ['wan-1'] }));
+            }
+            if (init.method === 'POST' && url.includes('/speedTest')) {
+                return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
+            }
+            if (url.includes('/speedTestResult')) {
+                return jsonResponse(omadaOk({ status: 1, portSpeedResults: [{ down: 880, up: 860 }] }));
+            }
+            if (url.includes('/speed-test')) {
+                return jsonResponse({ errorCode: -1, msg: 'speed-test missing' }, 404);
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        const result = await omada.startWanSpeedTest(site, { wait: false });
+        expect(result).toMatchObject({ started: true, deviceMac: 'AA-BB-CC-DD-EE-03', latest: { status: 1 } });
+        expect(requests.some((item) => item.init.method === 'POST' && item.url.includes('/speedTest'))).toBe(true);
+        expect(requests.some((item) => item.url.includes('/speedTestResult'))).toBe(true);
+        expect(requests.some((item) => item.url.includes('/speed-test'))).toBe(false);
+    });
+
+    it('falls back to the 6.5 speed-test paths when the 6.3 paths are absent', async () => {
+        const { client, requests } = createMockHttp((url, init) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/internet')) {
+                return jsonResponse(omadaOk({ portUuids: ['wan-1'] }));
+            }
+            if (url.includes('/speedTest')) {
+                return jsonResponse({ errorCode: -1, msg: 'speedTest missing' }, 404);
+            }
+            if (init.method === 'POST' && url.includes('/speed-test') && !url.includes('/speed-test-result')) {
+                return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
+            }
+            if (url.includes('/speed-test-result')) {
+                return jsonResponse(omadaOk({ status: 1 }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        await expect(omada.startWanSpeedTest(site, { wait: false })).resolves.toMatchObject({ started: true, latest: { status: 1 } });
+        expect(requests.some((item) => item.init.method === 'POST' && item.url.includes('/speed-test'))).toBe(true);
+        expect(requests.some((item) => item.url.includes('/speed-test-result'))).toBe(true);
+    });
+
+    it('throws a clean error when both speed-test start paths fail', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (init.method === 'POST' && (url.includes('/speedTest') || url.includes('/speed-test'))) {
+                return { errorCode: -1, msg: 'start failed' };
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: false })).rejects.toThrow(/speedTest.*speed-test|could not be started/);
+    });
+
+    it('returns a null latest result when both result paths fail and wait is false', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestResult(url)) {
+                return { errorCode: -1, msg: 'result missing' };
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: false })).resolves.toMatchObject({ started: true, latest: null });
+    });
+
+    it('throws when wait is true and both speed-test result paths fail', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestResult(url)) {
+                return { errorCode: -1, msg: 'result missing' };
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).rejects.toThrow(/result missing/);
     });
 });
