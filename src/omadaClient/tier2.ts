@@ -2,6 +2,7 @@ import type { OmadaConnectionConfig } from '../config.js';
 import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
 import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac } from '../utils/identifiers.js';
+import { isPermissionMessage, preferFallbackFailure } from '../utils/permission-errors.js';
 
 import type { ResolvedSite } from './index.js';
 import type { RequestHandler, RequestOptions } from './request.js';
@@ -437,13 +438,21 @@ async function postSpeedTestStart(
 ): Promise<{ deviceMac?: string }> {
     const paths = [sitePath(deps, site, `/gateways/${mac}/speedTest`), sitePath(deps, site, `/gateways/${mac}/speed-test`)];
     const failures: string[] = [];
+    let permissionFailure: string | undefined;
     for (const path of paths) {
         try {
             const response = await deps.request.post<OmadaApiResponse<{ deviceMac?: string }>>(path, { body });
             return deps.request.ensureSuccess(response);
         } catch (error) {
-            failures.push(sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Speed test start failed'));
+            const message = sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Speed test start failed');
+            failures.push(message);
+            if (isPermissionMessage(message)) {
+                permissionFailure = preferFallbackFailure(permissionFailure, message);
+            }
         }
+    }
+    if (permissionFailure) {
+        throw new Error(permissionFailure);
     }
     throw new Error(
         `Gateway WAN speed test could not be started. Tried POST .../gateways/{gatewayMac}/speedTest and POST .../gateways/{gatewayMac}/speed-test. ${failures.join(' ')}`
@@ -453,15 +462,20 @@ async function postSpeedTestStart(
 async function readSpeedTestResult(deps: Tier2Deps, site: ResolvedSite, mac: string, required: boolean): Promise<unknown> {
     const paths = [sitePath(deps, site, `/gateways/${mac}/speedTestResult`), sitePath(deps, site, `/gateways/${mac}/speed-test-result`)];
     let lastError: unknown;
+    let permissionError: Error | undefined;
     for (const path of paths) {
         try {
             return await requiredGet(deps, path);
         } catch (error) {
             lastError = error;
+            const message = error instanceof Error ? error.message : String(error);
+            if (isPermissionMessage(message)) {
+                permissionError = error instanceof Error ? error : new Error(message);
+            }
         }
     }
     if (required) {
-        throw lastError instanceof Error ? lastError : new Error('Speed test result could not be read.');
+        throw permissionError ?? (lastError instanceof Error ? lastError : new Error('Speed test result could not be read.'));
     }
     return null;
 }
@@ -512,7 +526,7 @@ async function listPagesFromPaths(
             }
             return page.rows;
         }
-        lastMessage = page.message;
+        lastMessage = preferFallbackFailure(lastMessage === 'Optional request failed' ? undefined : lastMessage, page.message);
     }
     warnings.push({ source, message: lastMessage });
     return [];
@@ -597,6 +611,12 @@ async function readSpeedTestInternet(deps: Tier2Deps, site: ResolvedSite, mac: s
     }
     if (gateway.ok) {
         return gateway.result;
+    }
+    if (isPermissionMessage(gateway.message)) {
+        throw new Error(gateway.message);
+    }
+    if (isPermissionMessage(siteInternet.message)) {
+        throw new Error(siteInternet.message);
     }
     throw new Error(`WAN port lookup failed. Gateway internet: ${gateway.message}. Site internet: ${siteInternet.message}`);
 }

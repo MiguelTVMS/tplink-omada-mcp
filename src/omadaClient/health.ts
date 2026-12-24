@@ -1,6 +1,7 @@
 import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, ToolWarning } from '../types.js';
 import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac } from '../utils/identifiers.js';
+import { isPermissionMessage, preferFallbackFailure } from '../utils/permission-errors.js';
 
 import type { ResolvedSite } from './index.js';
 import type { RequestOptions } from './request.js';
@@ -377,14 +378,18 @@ async function readBatchOrPerDevice(
     if (devices.length === 0) {
         warnings.push({
             source,
-            message: sanitizeErrorText(batch.message, 'Batch health detail is unavailable on this controller.'),
+            message: isPermissionMessage(batch.message)
+                ? batch.message
+                : sanitizeErrorText(batch.message, 'Batch health detail is unavailable on this controller.'),
         });
         return null;
     }
 
     warnings.push({
         source,
-        message: 'Batch health detail is unavailable on this controller. Falling back to per-device health detail.',
+        message: isPermissionMessage(batch.message)
+            ? batch.message
+            : 'Batch health detail is unavailable on this controller. Falling back to per-device health detail.',
     });
 
     const rows = [];
@@ -782,7 +787,7 @@ async function readOptionalGet(deps: Tier2Deps, path: string, warnings: ToolWarn
     if (attempt.ok) {
         return attempt.result;
     }
-    warnings.push({ source, message: missingMessage });
+    warnings.push({ source, message: isPermissionMessage(attempt.message) ? attempt.message : missingMessage });
     return null;
 }
 
@@ -803,7 +808,10 @@ async function readReportTabs(deps: Tier2Deps, site: ResolvedSite, warnings: Too
         return current.result;
     }
 
-    warnings.push({ source: 'reports.tabs', message: fallback.message });
+    warnings.push({
+        source: 'reports.tabs',
+        message: preferFallbackFailure(current.message, fallback.message),
+    });
     return null;
 }
 
@@ -814,7 +822,7 @@ async function readGetOrFallback(deps: Tier2Deps, attempts: Attempt[], warnings:
         if (result.ok) {
             return result.result;
         }
-        lastMessage = result.message;
+        lastMessage = preferFallbackFailure(lastMessage === 'Optional request failed' ? undefined : lastMessage, result.message);
     }
     warnings.push({ source, message: lastMessage });
     return null;
@@ -841,7 +849,7 @@ async function readPostOrFallback(
         if (result.ok) {
             return result.result;
         }
-        lastMessage = result.message;
+        lastMessage = preferFallbackFailure(lastMessage === 'Optional request failed' ? undefined : lastMessage, result.message);
     }
     warnings.push({ source, message: lastMessage });
     return null;

@@ -2,6 +2,7 @@ import type { OmadaConnectionConfig } from '../config.js';
 import type { OmadaApiResponse, PaginatedResult } from '../types.js';
 import { formatHttpError, isExpectedUserError, looksLikeHtml, sanitizeEndpointPath, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
+import { clarifyPermissionMessage, isPermissionMessage } from '../utils/permission-errors.js';
 
 import type { AuthManager } from './auth.js';
 import type { HttpClient } from './http.js';
@@ -130,7 +131,14 @@ export class RequestHandler {
             return await this.request<T>(method, path, options, false, rateLimitAttempt);
         }
 
+        if (typeof data.msg === 'string') {
+            data.msg = clarifyPermissionMessage(method, path, data.msg) ?? data.msg;
+        }
+
         if (!response.ok && typeof data.errorCode !== 'number') {
+            if (typeof data.msg === 'string' && isPermissionMessage(data.msg)) {
+                throw new Error(data.msg);
+            }
             throw new Error(formatHttpError(response.status, path, data.msg));
         }
 

@@ -2,6 +2,7 @@ import type { OmadaConnectionConfig } from '../config.js';
 import type { ClientSummary, DetailLevel, DeviceSummary, OmadaApiResponse, SiteSummary, ToolWarning } from '../types.js';
 import { sanitizeErrorText } from '../utils/http-errors.js';
 import { formatMac, pickBestMatch } from '../utils/identifiers.js';
+import { preferFallbackFailure } from '../utils/permission-errors.js';
 
 import { AuthManager } from './auth.js';
 import { getHealth, getIncidents, getReports, type HealthQuery, type IncidentQuery, type ReportQuery } from './health.js';
@@ -790,9 +791,15 @@ export class OmadaClient {
                 if (response.errorCode === 0) {
                     return response.result ?? null;
                 }
-                lastMessage = sanitizeErrorText(response.msg, `Optional request failed with errorCode ${response.errorCode}`);
+                lastMessage = preferFallbackFailure(
+                    lastMessage === 'Speed test result could not be read.' ? undefined : lastMessage,
+                    sanitizeErrorText(response.msg, `Optional request failed with errorCode ${response.errorCode}`)
+                );
             } catch (error) {
-                lastMessage = sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed');
+                lastMessage = preferFallbackFailure(
+                    lastMessage === 'Speed test result could not be read.' ? undefined : lastMessage,
+                    sanitizeErrorText(error instanceof Error ? error.message : String(error), 'Optional request failed')
+                );
             }
         }
         warnings.push({ source: 'wan.speedTest', message: lastMessage });
