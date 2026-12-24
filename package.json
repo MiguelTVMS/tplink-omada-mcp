@@ -1,6 +1,6 @@
 {
     "name": "tplink-omada-mcp",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Unofficial Model Context Protocol server for TP-Link Omada Controller read-only home and homelab visibility",
     "type": "module",
     "mcpName": "io.github.MiguelTVMS/tplink-omada-mcp",

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 import type { CliOptions } from './cli.js';
-import { parseToolsets, type ToolsetDomain } from './tools/toolsets.js';
+import { parseToolsetSelection, type ToolsetDomain } from './tools/toolsets.js';
 import { isValidBindAddress, isValidOrigin } from './utils/config-validations.js';
 
 function emptyToUndefined(value: unknown): unknown {
@@ -84,6 +84,7 @@ export interface EnvironmentConfig extends OmadaConnectionConfig {
     useHttp: boolean;
     requireHttp: boolean;
     toolsets: ToolsetDomain[];
+    toolsetMaxTier: 1 | 2;
     httpPort: number;
     httpBindAddr: string;
     httpPath: string;
@@ -311,8 +312,11 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Par
     }
 
     let toolsets: ToolsetDomain[];
+    let toolsetMaxTier: 1 | 2;
     try {
-        toolsets = parseToolsets(parsed.data.toolsets);
+        const selection = parseToolsetSelection(parsed.data.toolsets);
+        toolsets = selection.domains;
+        toolsetMaxTier = selection.maxTier;
     } catch (error) {
         throw new Error(`Invalid environment configuration:\n${error instanceof Error ? error.message : String(error)}`);
     }
@@ -343,6 +347,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Par
         useHttp: cli.http === true || parsed.data.transport === 'http' || (parsed.data.transport !== 'stdio' && parsed.data.useHttp),
         requireHttp: parsed.data.requireHttp,
         toolsets,
+        toolsetMaxTier,
         httpPort: parsed.data.httpPort ?? 3000,
         httpBindAddr: parsed.data.httpBindAddr ?? parsed.data.httpHost ?? '127.0.0.1',
         httpPath: parsed.data.httpPath ?? '/mcp',

@@ -91,7 +91,7 @@ export function createStreamTransport(
     sessions: SessionManager<StreamTransportState>
 ): StreamTransportState {
     const mcpServer = createServer();
-    registerAllTools(mcpServer, client, config.toolsets);
+    registerAllTools(mcpServer, client, config.toolsets, config.toolsetMaxTier);
 
     const state: StreamTransportState = {
         transport: undefined as unknown as StreamableHTTPServerTransport,

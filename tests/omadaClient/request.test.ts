@@ -133,6 +133,17 @@ describe('RequestHandler', () => {
         expect(() => request.ensureSuccess(payload)).not.toThrow(/<html/i);
     });
 
+    it('posts a JSON body with content type', async () => {
+        const { client, requests } = createMockHttp(() => jsonResponse(omadaOk({ deviceMac: 'AA' })));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        await expect(
+            request.post(request.buildOrgPath('/sites/s1/gateways/AA/speed-test'), { body: { portUuidList: ['wan-1'], virtualWanIdList: [] } })
+        ).resolves.toEqual(omadaOk({ deviceMac: 'AA' }));
+        expect(requests[0]?.init.method).toBe('POST');
+        expect(requests[0]?.init.headers).toMatchObject({ 'Content-Type': 'application/json' });
+        expect(requests[0]?.init.body).toBe(JSON.stringify({ portUuidList: ['wan-1'], virtualWanIdList: [] }));
+    });
+
     it('adds a 6.4+ hint when an API key receives -44112', async () => {
         const { client } = createMockHttp(() => jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 200));
         const request = new RequestHandler(client, new AuthManager(client, config), config);

@@ -2,6 +2,7 @@ import type { OmadaConnectionConfig } from '../config.js';
 import type { OmadaApiResponse, PaginatedResult } from '../types.js';
 import { formatHttpError, isExpectedUserError, looksLikeHtml, sanitizeEndpointPath, sanitizeErrorText } from '../utils/http-errors.js';
 import { logger } from '../utils/logger.js';
+import { clarifyPermissionMessage, isPermissionMessage } from '../utils/permission-errors.js';
 
 import type { AuthManager } from './auth.js';
 import type { HttpClient } from './http.js';
@@ -16,6 +17,7 @@ export interface RequestOptions {
     params?: Record<string, string | number | boolean | undefined>;
     apiVersion?: string;
     omadacId?: string;
+    body?: unknown;
 }
 
 export class RequestHandler {
@@ -27,6 +29,10 @@ export class RequestHandler {
 
     public async get<T>(path: string, options: RequestOptions = {}): Promise<T> {
         return await this.request<T>('GET', path, options, true, 0);
+    }
+
+    public async post<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return await this.request<T>('POST', path, options, true, 0);
     }
 
     public async fetchPaginated<T>(path: string, options: RequestOptions = {}, pageSize = DEFAULT_PAGE_SIZE): Promise<T[]> {
@@ -96,10 +102,15 @@ export class RequestHandler {
         if (options.apiVersion) {
             headers['api-version'] = options.apiVersion;
         }
+        const init: RequestInit = { method, headers };
+        if (options.body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(options.body);
+        }
 
         logger.debug('Omada request', { method, path: sanitizeEndpointPath(path), apiVersion: options.apiVersion ?? null });
 
-        const response = await this.http.request(url, { method, headers });
+        const response = await this.http.request(url, init);
         const data = await this.parseResponse(response, path);
         logger.debug('Omada response', { method, path: sanitizeEndpointPath(path), status: response.status, errorCode: data.errorCode });
 
@@ -120,7 +131,14 @@ export class RequestHandler {
             return await this.request<T>(method, path, options, false, rateLimitAttempt);
         }
 
+        if (typeof data.msg === 'string') {
+            data.msg = clarifyPermissionMessage(method, path, data.msg) ?? data.msg;
+        }
+
         if (!response.ok && typeof data.errorCode !== 'number') {
+            if (typeof data.msg === 'string' && isPermissionMessage(data.msg)) {
+                throw new Error(data.msg);
+            }
             throw new Error(formatHttpError(response.status, path, data.msg));
         }
 

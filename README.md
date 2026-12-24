@@ -1,41 +1,61 @@
 # TP-Link Omada MCP server
 
-Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact, read-only view of a home or homelab network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, and troubleshooting.
+[![npm version](https://img.shields.io/npm/v/tplink-omada-mcp)](https://www.npmjs.com/package/tplink-omada-mcp)
+[![CI](https://github.com/MiguelTVMS/tplink-omada-mcp/actions/workflows/pull-requests.yml/badge.svg)](https://github.com/MiguelTVMS/tplink-omada-mcp/actions/workflows/pull-requests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/node/v/tplink-omada-mcp)](https://www.npmjs.com/package/tplink-omada-mcp)
+[![MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.MiguelTVMS%2Ftplink--omada--mcp-blue)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.MiguelTVMS/tplink-omada-mcp)
+[![MiguelTVMS/tplink-omada-mcp MCP server](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp)
+[![Docker](https://img.shields.io/docker/v/jmtvms/tplink-omada-mcp?sort=semver&label=docker)](https://hub.docker.com/r/jmtvms/tplink-omada-mcp)
+
+Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, health, incidents, reports, and WAN speed tests.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
 
 ## What changed in v1.0.0
 
-v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server now exposes 12 intent-driven read-only tools instead of hundreds of endpoint wrappers. Write operations are deferred.
+v1.0.0 is a clean break from the v0.15.0 1:1 REST tool surface. The server exposes compact intent-driven tools instead of hundreds of endpoint wrappers. Tier 1 tools are read-only. Tier 2 adds enterprise reads plus one approved action, `omada_wan_speed_test`, which starts a WAN speed test and does not change controller configuration.
 
 See [docs/capability-map.md](docs/capability-map.md) for the paired access tree and tool-to-API tree, and [docs/known-behaviors.md](docs/known-behaviors.md) for controller-version notes.
 
 ## Tools
 
-| Tool                 | Toolset        | Purpose                                                                                          |
-| -------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
-| `omada_list_sites`   | `sites`        | List controller sites, names, and IDs, including MSP site discovery                              |
-| `omada_get_site`     | `sites`        | Get one site by name or ID, including region, timezone, and scenario                             |
-| `omada_overview`     | `sites`        | Controller version, sites, device/client health counts, EAP/gateway inventory, and WAN status    |
-| `omada_list_devices` | `devices`      | List adopted EAPs, switches, and gateways with status, model, firmware, uptime, and resource use |
-| `omada_get_device`   | `devices`      | Get one EAP, switch, or gateway by name, IP, or MAC                                              |
-| `omada_find_clients` | `clients`      | Find connected or known clients by name, IP, MAC, SSID, or signal                                |
-| `omada_get_client`   | `clients`      | Get one client by name, IP, or MAC, including SSID, signal, and recent connections               |
-| `omada_wifi`         | `wifi`         | SSIDs, WLAN groups, bands, security mode, client counts, channels, and guest networks            |
-| `omada_network`      | `network`      | LAN, VLAN, DHCP reservations, and DNS rules                                                      |
-| `omada_wan`          | `wan`          | WAN link status, gateway ISP load, recent speed tests, and port forwarding rules                 |
-| `omada_events`       | `events`       | Recent site alerts and System, Device, or Client events                                          |
-| `omada_troubleshoot` | `troubleshoot` | Read-only diagnosis for one device or client                                                     |
+| Tool                    | Toolset        | Purpose                                                                                          |
+| ----------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
+| `omada_list_sites`      | `sites`        | List controller sites, names, and IDs, including MSP site discovery                              |
+| `omada_get_site`        | `sites`        | Get one site by name or ID, including region, timezone, and scenario                             |
+| `omada_overview`        | `sites`        | Controller version, sites, device/client health counts, EAP/gateway inventory, and WAN status    |
+| `omada_list_devices`    | `devices`      | List adopted EAPs, switches, and gateways with status, model, firmware, uptime, and resource use |
+| `omada_get_device`      | `devices`      | Get one EAP, switch, or gateway by name, IP, or MAC                                              |
+| `omada_find_clients`    | `clients`      | Find connected or known clients by name, IP, MAC, SSID, or signal                                |
+| `omada_get_client`      | `clients`      | Get one client by name, IP, or MAC, including SSID, signal, and recent connections               |
+| `omada_wifi`            | `wifi`         | SSIDs, WLAN groups, bands, security mode, client counts, channels, and guest networks            |
+| `omada_network`         | `network`      | LAN, VLAN, DHCP reservations, and DNS rules                                                      |
+| `omada_wan`             | `wan`          | WAN link status, gateway ISP load, recent speed tests, and port forwarding rules                 |
+| `omada_events`          | `events`       | Recent site alerts and System, Device, or Client events                                          |
+| `omada_troubleshoot`    | `troubleshoot` | Read-only diagnosis for one device or client                                                     |
+| `omada_fleet`           | `sites`        | Multi-site inventory, device counts, and MSP customers when available                            |
+| `omada_switch_ports`    | `devices`      | Switch port overview, PoE, counters, and optional per-switch detail                              |
+| `omada_security_policy` | `security`     | Firewall, ACL, attack defense, and IDS/IPS policy                                                |
+| `omada_vpn`             | `vpn`          | IPSec and OpenVPN configuration and tunnel status                                                |
+| `omada_rf`              | `wifi`         | RF, roaming, channels, interference, radio config, scan results, and RF planning                 |
+| `omada_firmware`        | `devices`      | Firmware inventory, tasks, logs, and upgrade settings. Does not start upgrades                   |
+| `omada_audit`           | `events`       | Site or global audit logs                                                                        |
+| `omada_msp`             | `msp`          | MSP customer list and customer detail. Site listing stays on `omada_list_sites`                  |
+| `omada_wan_speed_test`  | `wan`          | Start a WAN gateway speed test. Uses WAN bandwidth while running. Read results with `omada_wan`  |
+| `omada_health`          | `health`       | Site, Wi-Fi, and client health over time, plus AP, switch, gateway, and client health detail     |
+| `omada_incidents`       | `health`       | Read-only device, client, and site health incidents, overview, and ranking cards                 |
+| `omada_reports`         | `reports`      | Report tabs and the cards in those tabs. Does not export or edit reports                         |
 
-Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`.
+Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`. `omada_wan_speed_test` accepts optional `gateway` and `wait`. `omada_health` accepts `view`, `device`, `client`, `hours`, `start`, and `end`. `omada_incidents` accepts optional `device`, `client`, `incidentId`, `anomalyCode`, and `category`. `omada_reports` accepts optional `tab` and `topK`.
 
-Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default) and `home`. Both presets currently enable every Tier 1 domain.
+Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default), `enterprise`, and `home`. `all` and `enterprise` enable every domain, including Tier 2. `home` enables the Tier 1 domains and registers only Tier 1 tools.
 
 ## Compatibility
 
 - **Omada Controller 6.3+** is required for OAuth2 Client Credentials (`OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`).
 - **Omada Controller 6.4+** is required for Static API Keys (`OMADA_API_KEY=AK-...`). On 6.3 controllers an API key typically fails with error `-44112`.
-- Some endpoints are version-dependent. For example, gateway `speed-test-result` is unavailable on 6.3 and is reported as a structured warning instead of a raw error payload.
+- Some endpoints are version-dependent. On 6.3, the latest WAN speed-test result is read from gateway `speedTestResult`. The 6.5 path `speed-test-result` is used only if that 6.3 path fails. A missing result on both paths is reported as a structured warning instead of a raw error payload.
 
 See [docs/known-behaviors.md](docs/known-behaviors.md) for controller-version notes.
 
@@ -141,19 +161,19 @@ See [`.env.example`](.env.example) for a copy-paste template. Values below match
 
 ### Omada client
 
-| Variable              | Required      | Default | Notes                                                                                                                                |
-| --------------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `OMADA_BASE_URL`      | yes           | —       | Controller base URL, for example `https://omada-controller.local:8043`                                                               |
-| `OMADA_OMADAC_ID`     | yes           | —       | Controller or customer Omada ID                                                                                                      |
-| `OMADA_MSP_ID`        | no            | —       | MSP ID for MSP-mode controllers                                                                                                      |
-| `OMADA_API_KEY`       | one auth mode | —       | Static API key starting with `AK-`. Recommended on 6.4+                                                                              |
-| `OMADA_CLIENT_ID`     | one auth mode | —       | OAuth2 client ID. Required with `OMADA_CLIENT_SECRET` when no API key is set                                                         |
-| `OMADA_CLIENT_SECRET` | one auth mode | —       | OAuth2 client secret                                                                                                                 |
-| `OMADA_SITE_ID`       | no            | —       | Default site name or ID                                                                                                              |
-| `OMADA_STRICT_SSL`    | no            | `true`  | Set `false` only for local testing                                                                                                   |
-| `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                    |
-| `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                 |
-| `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot` |
+| Variable              | Required      | Default | Notes                                                                                                                                                                                             |
+| --------------------- | ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OMADA_BASE_URL`      | yes           | —       | Controller base URL, for example `https://omada-controller.local:8043`                                                                                                                            |
+| `OMADA_OMADAC_ID`     | yes           | —       | Controller or customer Omada ID                                                                                                                                                                   |
+| `OMADA_MSP_ID`        | no            | —       | MSP ID for MSP-mode controllers                                                                                                                                                                   |
+| `OMADA_API_KEY`       | one auth mode | —       | Static API key starting with `AK-`. Recommended on 6.4+                                                                                                                                           |
+| `OMADA_CLIENT_ID`     | one auth mode | —       | OAuth2 client ID. Required with `OMADA_CLIENT_SECRET` when no API key is set                                                                                                                      |
+| `OMADA_CLIENT_SECRET` | one auth mode | —       | OAuth2 client secret                                                                                                                                                                              |
+| `OMADA_SITE_ID`       | no            | —       | Default site name or ID                                                                                                                                                                           |
+| `OMADA_STRICT_SSL`    | no            | `true`  | Set `false` only for local testing                                                                                                                                                                |
+| `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                                                                                 |
+| `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                                                                              |
+| `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `enterprise`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
 
 Provide `OMADA_API_KEY`, or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
 
@@ -180,7 +200,7 @@ Provide `OMADA_API_KEY`, or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
 
 ## Migration from v0.15.0
 
-- Tool names changed from 1:1 operation IDs (`listSites`, `getDevice`, ...) to the 12 intent tools above
+- Tool names changed from 1:1 operation IDs (`listSites`, `getDevice`, ...) to the intent tools above
 - `customHeaders` was removed
 - ngrok support was removed
 - HTTP mode now requires a bearer token

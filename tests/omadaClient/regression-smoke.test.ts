@@ -181,7 +181,7 @@ describe('live smoke-test regressions', () => {
             if (shared) {
                 return jsonResponse(shared);
             }
-            if (url.includes('speed-test-result')) {
+            if (url.includes('speed-test-result') || url.includes('speedTestResult')) {
                 return htmlResponse(404, HTML_404);
             }
             if (url.includes('/wan-status')) {
@@ -221,7 +221,7 @@ describe('live smoke-test regressions', () => {
             expect.arrayContaining([
                 expect.objectContaining({
                     source: 'wan.speedTest',
-                    message: expect.stringMatching(/404|not found|speed-test-result/i),
+                    message: expect.stringMatching(/404|not found|speed-test-result|speedTestResult/i),
                 }),
             ])
         );
