@@ -16,6 +16,7 @@ export interface RequestOptions {
     params?: Record<string, string | number | boolean | undefined>;
     apiVersion?: string;
     omadacId?: string;
+    body?: unknown;
 }
 
 export class RequestHandler {
@@ -27,6 +28,10 @@ export class RequestHandler {
 
     public async get<T>(path: string, options: RequestOptions = {}): Promise<T> {
         return await this.request<T>('GET', path, options, true, 0);
+    }
+
+    public async post<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return await this.request<T>('POST', path, options, true, 0);
     }
 
     public async fetchPaginated<T>(path: string, options: RequestOptions = {}, pageSize = DEFAULT_PAGE_SIZE): Promise<T[]> {
@@ -96,10 +101,15 @@ export class RequestHandler {
         if (options.apiVersion) {
             headers['api-version'] = options.apiVersion;
         }
+        const init: RequestInit = { method, headers };
+        if (options.body !== undefined) {
+            headers['Content-Type'] = 'application/json';
+            init.body = JSON.stringify(options.body);
+        }
 
         logger.debug('Omada request', { method, path: sanitizeEndpointPath(path), apiVersion: options.apiVersion ?? null });
 
-        const response = await this.http.request(url, { method, headers });
+        const response = await this.http.request(url, init);
         const data = await this.parseResponse(response, path);
         logger.debug('Omada response', { method, path: sanitizeEndpointPath(path), status: response.status, errorCode: data.errorCode });
 

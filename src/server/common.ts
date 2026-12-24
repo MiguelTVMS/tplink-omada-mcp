@@ -12,6 +12,12 @@ export const READ_ONLY_ANNOTATIONS = {
     idempotentHint: true,
 } as const;
 
+export const SPEED_TEST_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+} as const;
+
 export const siteField = z
     .string()
     .min(1)

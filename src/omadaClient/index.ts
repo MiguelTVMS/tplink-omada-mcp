@@ -6,6 +6,18 @@ import { formatMac, pickBestMatch } from '../utils/identifiers.js';
 import { AuthManager } from './auth.js';
 import { createHttpClient, type HttpClient } from './http.js';
 import { RequestHandler } from './request.js';
+import {
+    getAudit,
+    getFirmware,
+    getFleet,
+    getMspCustomers,
+    getRf,
+    getSecurityPolicy,
+    getSwitchPorts,
+    getVpn,
+    startWanSpeedTest,
+    type Tier2Deps,
+} from './tier2.js';
 
 const MSP_FORBIDDEN_CODES = new Set([-1005, -1007]);
 
@@ -391,6 +403,48 @@ export class OmadaClient {
         return { lans, dhcpReservations: dhcp, dnsRules: dns };
     }
 
+    public async getFleet(detail: DetailLevel = 'summary'): Promise<Record<string, unknown>> {
+        return await getFleet(this.tier2(), detail);
+    }
+
+    public async getSwitchPorts(site: ResolvedSite, query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getSwitchPorts(this.tier2(), site, query, detail);
+    }
+
+    public async getSecurityPolicy(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getSecurityPolicy(this.tier2(), site, detail);
+    }
+
+    public async getVpn(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getVpn(this.tier2(), site, detail);
+    }
+
+    public async getRf(site: ResolvedSite, query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getRf(this.tier2(), site, query, detail);
+    }
+
+    public async getFirmware(siteId: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getFirmware(this.tier2(), siteId, detail);
+    }
+
+    public async getAudit(
+        site: ResolvedSite | undefined,
+        options: { scope?: 'site' | 'global'; searchKey?: string; page?: number; pageSize?: number }
+    ): Promise<Record<string, unknown>> {
+        return await getAudit(this.tier2(), site, options);
+    }
+
+    public async getMspCustomers(query: string | undefined, detail: DetailLevel): Promise<Record<string, unknown>> {
+        return await getMspCustomers(this.tier2(), query, detail);
+    }
+
+    public async startWanSpeedTest(
+        site: ResolvedSite,
+        options: { gateway?: string; wait?: boolean; pollIntervalMs?: number; maxPolls?: number } = {}
+    ): Promise<Record<string, unknown>> {
+        return await startWanSpeedTest(this.tier2(), site, options);
+    }
+
     public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
         const devices = (await this.listDeviceRecords(site)).map((device) => this.toDeviceSummary(device));
         const gateways = devices.filter((device) => (device.type ?? '').toLowerCase().includes('gateway') || device.type === 'osg');
@@ -702,6 +756,17 @@ export class OmadaClient {
             active: info.active,
             lastSeen: info.lastSeen,
             uptime: info.uptime,
+        };
+    }
+
+    private tier2(): Tier2Deps {
+        return {
+            request: this.request,
+            config: this.config,
+            listSites: () => this.listSites(),
+            listDeviceRecords: (site, searchKey) => this.listDeviceRecords(site, searchKey),
+            resolveDevice: (site, query) => this.resolveDevice(site, query),
+            isMspMode: () => this.isMspMode(),
         };
     }
 

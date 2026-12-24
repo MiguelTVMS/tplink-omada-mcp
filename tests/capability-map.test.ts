@@ -37,7 +37,7 @@ function parseAccessTree(markdown: string): AccessLeaf[] {
         if (!match?.[1]) {
             continue;
         }
-        if (!line.includes('[read]') && !line.includes('[write]')) {
+        if (!line.includes('[read]') && !line.includes('[write]') && !line.includes('[action]')) {
             continue;
         }
         leaves.push({

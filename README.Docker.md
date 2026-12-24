@@ -1,6 +1,6 @@
 # TP-Link Omada MCP server (Docker)
 
-Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. The published images run a compact, read-only home/homelab tool set over authenticated Streamable HTTP.
+Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. The published images run a compact home, homelab, and enterprise tool set over authenticated Streamable HTTP.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
 
@@ -51,22 +51,31 @@ docker run --rm -p 3000:3000 \
 
 ## Tools
 
-The image registers these 12 Tier 1 read-only tools unless `OMADA_TOOLSETS` filters them:
+The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` keeps the Tier 1 set. `all` and `enterprise` also register the Tier 2 tools:
 
-| Tool                 | Purpose                                                     |
-| -------------------- | ----------------------------------------------------------- |
-| `omada_list_sites`   | List sites, including MSP site discovery                    |
-| `omada_get_site`     | Site detail by name or ID                                   |
-| `omada_overview`     | Controller version, sites, device/client health, WAN status |
-| `omada_list_devices` | List EAPs, switches, and gateways                           |
-| `omada_get_device`   | Device detail by name, IP, or MAC                           |
-| `omada_find_clients` | Search clients by name, IP, MAC, SSID, or signal            |
-| `omada_get_client`   | Client detail and recent connections                        |
-| `omada_wifi`         | SSIDs, WLAN groups, bands, security, channels               |
-| `omada_network`      | LANs, VLANs, DHCP reservations, DNS rules                   |
-| `omada_wan`          | WAN links, ISP load, speed tests, port forwards             |
-| `omada_events`       | Recent alerts and events                                    |
-| `omada_troubleshoot` | Read-only diagnosis for one device or client                |
+| Tool                    | Purpose                                                     |
+| ----------------------- | ----------------------------------------------------------- |
+| `omada_list_sites`      | List sites, including MSP site discovery                    |
+| `omada_get_site`        | Site detail by name or ID                                   |
+| `omada_overview`        | Controller version, sites, device/client health, WAN status |
+| `omada_list_devices`    | List EAPs, switches, and gateways                           |
+| `omada_get_device`      | Device detail by name, IP, or MAC                           |
+| `omada_find_clients`    | Search clients by name, IP, MAC, SSID, or signal            |
+| `omada_get_client`      | Client detail and recent connections                        |
+| `omada_wifi`            | SSIDs, WLAN groups, bands, security, channels               |
+| `omada_network`         | LANs, VLANs, DHCP reservations, DNS rules                   |
+| `omada_wan`             | WAN links, ISP load, speed tests, port forwards             |
+| `omada_events`          | Recent alerts and events                                    |
+| `omada_troubleshoot`    | Read-only diagnosis for one device or client                |
+| `omada_fleet`           | Multi-site inventory and MSP customers                      |
+| `omada_switch_ports`    | Switch ports, PoE, and counters                             |
+| `omada_security_policy` | Firewall, ACL, attack defense, and IDS/IPS                  |
+| `omada_vpn`             | IPSec and OpenVPN status                                    |
+| `omada_rf`              | RF, roaming, channels, and interference                     |
+| `omada_firmware`        | Firmware inventory, tasks, and logs                         |
+| `omada_audit`           | Site or global audit logs                                   |
+| `omada_msp`             | MSP customers                                               |
+| `omada_wan_speed_test`  | Start a WAN speed test; read results with `omada_wan`       |
 
 See the capability map and known controller behaviors in the GitHub repository:
 
@@ -84,22 +93,22 @@ Required:
 
 Common optional values:
 
-| Variable                               | Default in this image | Notes                                                                                                                         |
-| -------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `OMADA_MSP_ID`                         | —                     | MSP ID for MSP-mode controllers                                                                                               |
-| `OMADA_SITE_ID`                        | —                     | Default site name or ID                                                                                                       |
-| `OMADA_STRICT_SSL`                     | `true`                | Set `false` only for local testing                                                                                            |
-| `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                               |
-| `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                               |
-| `OMADA_TOOLSETS`                       | `all`                 | `all`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot` |
-| `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                   |
-| `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                            |
-| `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                      |
-| `MCP_HTTP_HEALTHCHECK_PATH`            | `/health`             | Health endpoint                                                                                                               |
-| `MCP_HTTP_ALLOW_CORS`                  | `false`               | CORS is off by default                                                                                                        |
-| `MCP_HTTP_ALLOWED_ORIGINS`             | `127.0.0.1,localhost` | Used when CORS is enabled                                                                                                     |
-| `MCP_HTTP_MAX_SESSIONS`                | `32`                  | Concurrent session cap                                                                                                        |
-| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS`     | `1800000`             | Idle session eviction                                                                                                         |
+| Variable                               | Default in this image | Notes                                                                                                                                                                 |
+| -------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OMADA_MSP_ID`                         | —                     | MSP ID for MSP-mode controllers                                                                                                                                       |
+| `OMADA_SITE_ID`                        | —                     | Default site name or ID                                                                                                                                               |
+| `OMADA_STRICT_SSL`                     | `true`                | Set `false` only for local testing                                                                                                                                    |
+| `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                                                                       |
+| `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                                                                       |
+| `OMADA_TOOLSETS`                       | `all`                 | `all`, `enterprise`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp` |
+| `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                                                           |
+| `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                                                                    |
+| `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                                                              |
+| `MCP_HTTP_HEALTHCHECK_PATH`            | `/health`             | Health endpoint                                                                                                                                                       |
+| `MCP_HTTP_ALLOW_CORS`                  | `false`               | CORS is off by default                                                                                                                                                |
+| `MCP_HTTP_ALLOWED_ORIGINS`             | `127.0.0.1,localhost` | Used when CORS is enabled                                                                                                                                             |
+| `MCP_HTTP_MAX_SESSIONS`                | `32`                  | Concurrent session cap                                                                                                                                                |
+| `MCP_HTTP_SESSION_IDLE_TIMEOUT_MS`     | `1800000`             | Idle session eviction                                                                                                                                                 |
 
 `MCP_TRANSPORT=stdio` is rejected by this image.
 

@@ -156,7 +156,20 @@ describe('loadConfigFromEnv', () => {
         expect(config.siteId).toBeUndefined();
         expect(config.mspId).toBeUndefined();
         expect(config.requestTimeout).toBe(30_000);
-        expect(config.toolsets).toEqual(['sites', 'devices', 'clients', 'wifi', 'network', 'wan', 'events', 'troubleshoot']);
+        expect(config.toolsets).toEqual([
+            'sites',
+            'devices',
+            'clients',
+            'wifi',
+            'network',
+            'wan',
+            'events',
+            'troubleshoot',
+            'security',
+            'vpn',
+            'msp',
+        ]);
+        expect(config.toolsetMaxTier).toBe(2);
         expect(config.httpHealthcheckPath).toBe('/health');
     });
 
@@ -190,7 +203,7 @@ describe('loadConfigFromEnv', () => {
 
     it('rejects invalid transport, unknown toolsets, container stdio, and missing HTTP auth', () => {
         expect(() => loadConfigFromEnv({ ...baseEnv, MCP_TRANSPORT: 'sse' })).toThrow(/MCP_TRANSPORT/);
-        expect(() => loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,vpn' })).toThrow(/Unknown OMADA_TOOLSETS/);
+        expect(() => loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,nope' })).toThrow(/Unknown OMADA_TOOLSETS/);
         expect(() =>
             loadConfigFromEnv({
                 ...baseEnv,
@@ -207,5 +220,7 @@ describe('loadConfigFromEnv', () => {
         ).toThrow(/MCP_HTTP_AUTH_TOKEN/);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'wifi,wan' }).toolsets).toEqual(['wifi', 'wan']);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsets).toHaveLength(8);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsetMaxTier).toBe(1);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'enterprise' }).toolsets).toHaveLength(11);
     });
 });
