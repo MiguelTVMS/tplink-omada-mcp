@@ -113,6 +113,12 @@ Typical config locations:
 
 On Omada Controller 6.3, replace `OMADA_API_KEY` with `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
 
+## Cursor and Grok Build plugin
+
+This repository is also a Grok Build / Cursor marketplace plugin. The manifest is [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json). Root [`mcp.json`](mcp.json) starts `npx -y tplink-omada-mcp` and maps Omada Open API settings to plugin variables such as `${OMADA_BASE_URL}`. Set those values in the plugin dashboard. Do not commit secrets.
+
+Required variables are `OMADA_BASE_URL` and `OMADA_OMADAC_ID`, plus either `OMADA_API_KEY` or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`. Optional variables include `OMADA_MSP_ID`, `OMADA_SITE_ID`, `OMADA_STRICT_SSL`, `OMADA_CA_CERT_PATH`, `OMADA_TIMEOUT`, and `OMADA_TOOLSETS`.
+
 Optional flags:
 
 ```bash

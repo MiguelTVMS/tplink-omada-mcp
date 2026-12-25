@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+    <title id="title">Omada MCP</title>
+    <desc id="desc">Network controller hub linked to access points on a rounded square plate.</desc>
+    <rect x="16" y="16" width="480" height="480" rx="108" fill="#102433"/>
+    <rect x="40" y="40" width="432" height="432" rx="88" fill="#163247"/>
+    <g fill="none" stroke="#7ED0C8" stroke-width="16" stroke-linecap="round">
+        <path d="M256 168v-28"/>
+        <path d="M168 256h-28"/>
+        <path d="M344 256h28"/>
+        <path d="M196 196l-28-28"/>
+        <path d="M316 196l28-28"/>
+        <path d="M196 316l-28 28"/>
+        <path d="M316 316l28 28"/>
+        <path d="M256 344v28"/>
+    </g>
+    <circle cx="256" cy="112" r="28" fill="#E8F6F4"/>
+    <circle cx="112" cy="256" r="28" fill="#E8F6F4"/>
+    <circle cx="400" cy="256" r="28" fill="#E8F6F4"/>
+    <circle cx="256" cy="400" r="28" fill="#E8F6F4"/>
+    <circle cx="148" cy="148" r="22" fill="#4FB3A8"/>
+    <circle cx="364" cy="148" r="22" fill="#4FB3A8"/>
+    <circle cx="148" cy="364" r="22" fill="#4FB3A8"/>
+    <circle cx="364" cy="364" r="22" fill="#4FB3A8"/>
+    <rect x="176" y="176" width="160" height="160" rx="36" fill="#0C1C28"/>
+    <rect x="204" y="208" width="104" height="18" rx="9" fill="#7ED0C8"/>
+    <rect x="204" y="246" width="72" height="18" rx="9" fill="#4FB3A8"/>
+    <rect x="204" y="284" width="88" height="18" rx="9" fill="#E8F6F4"/>
+    <circle cx="312" cy="293" r="10" fill="#F0C14A"/>
+</svg>

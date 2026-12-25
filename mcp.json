@@ -1,0 +1,21 @@
+{
+    "mcpServers": {
+        "omada": {
+            "command": "npx",
+            "args": ["-y", "tplink-omada-mcp"],
+            "env": {
+                "OMADA_BASE_URL": "${OMADA_BASE_URL}",
+                "OMADA_OMADAC_ID": "${OMADA_OMADAC_ID}",
+                "OMADA_MSP_ID": "${OMADA_MSP_ID}",
+                "OMADA_API_KEY": "${OMADA_API_KEY}",
+                "OMADA_CLIENT_ID": "${OMADA_CLIENT_ID}",
+                "OMADA_CLIENT_SECRET": "${OMADA_CLIENT_SECRET}",
+                "OMADA_SITE_ID": "${OMADA_SITE_ID}",
+                "OMADA_STRICT_SSL": "${OMADA_STRICT_SSL}",
+                "OMADA_CA_CERT_PATH": "${OMADA_CA_CERT_PATH}",
+                "OMADA_TIMEOUT": "${OMADA_TIMEOUT}",
+                "OMADA_TOOLSETS": "${OMADA_TOOLSETS}"
+            }
+        }
+    }
+}
