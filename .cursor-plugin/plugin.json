@@ -2,13 +2,79 @@
     "name": "tplink-omada-mcp",
     "displayName": "TP-Link Omada MCP",
     "version": "1.1.0",
-    "description": "Unofficial read-only MCP server for TP-Link Omada Controller home and homelab visibility.",
-    "author": "MiguelTVMS",
+    "description": "Unofficial MCP server for TP-Link Omada Controller home, homelab, and enterprise visibility. Not affiliated with TP-Link.",
+    "author": {
+        "name": "João Miguel Marques Silva",
+        "url": "https://github.com/MiguelTVMS"
+    },
     "homepage": "https://github.com/MiguelTVMS/tplink-omada-mcp",
-    "mcpServers": {
-        "omada": {
-            "command": "npx",
-            "args": ["-y", "tplink-omada-mcp"]
-        }
+    "repository": "https://github.com/MiguelTVMS/tplink-omada-mcp",
+    "license": "MIT",
+    "keywords": ["mcp", "omada", "tp-link", "homelab", "wifi", "network", "controller"],
+    "logo": "assets/logo.svg",
+    "variables": {
+        "type": "object",
+        "properties": {
+            "OMADA_BASE_URL": {
+                "type": "string",
+                "title": "Omada base URL",
+                "description": "Controller base URL, for example https://omada-controller.local:8043"
+            },
+            "OMADA_OMADAC_ID": {
+                "type": "string",
+                "title": "Omada ID",
+                "description": "Controller or customer Omada ID. On MSP-mode controllers this is still required; also set OMADA_MSP_ID."
+            },
+            "OMADA_MSP_ID": {
+                "type": "string",
+                "title": "MSP ID",
+                "description": "Optional MSP ID for MSP-mode Software Controller or CBC deployments."
+            },
+            "OMADA_API_KEY": {
+                "type": "string",
+                "title": "API key",
+                "description": "Static Open API key starting with AK-. Recommended on Omada Controller 6.4+. Provide this or both OMADA_CLIENT_ID and OMADA_CLIENT_SECRET."
+            },
+            "OMADA_CLIENT_ID": {
+                "type": "string",
+                "title": "Client ID",
+                "description": "OAuth2 client ID. Required with OMADA_CLIENT_SECRET when OMADA_API_KEY is not set. Supported on 6.3+."
+            },
+            "OMADA_CLIENT_SECRET": {
+                "type": "string",
+                "title": "Client secret",
+                "description": "OAuth2 client secret. Required with OMADA_CLIENT_ID when OMADA_API_KEY is not set."
+            },
+            "OMADA_SITE_ID": {
+                "type": "string",
+                "title": "Default site",
+                "description": "Optional default site name or ID. If omitted, the server uses the only site when the controller has a single site."
+            },
+            "OMADA_STRICT_SSL": {
+                "type": "string",
+                "title": "Strict TLS",
+                "description": "Enforce TLS certificate validation. Use true unless you are testing locally.",
+                "enum": ["true", "false"],
+                "default": "true"
+            },
+            "OMADA_CA_CERT_PATH": {
+                "type": "string",
+                "title": "Custom CA path",
+                "description": "Optional PEM path for a custom CA. Appended to Node tls.rootCertificates so public TLS hosts still verify."
+            },
+            "OMADA_TIMEOUT": {
+                "type": "string",
+                "title": "Request timeout",
+                "description": "HTTP request timeout in milliseconds.",
+                "default": "30000"
+            },
+            "OMADA_TOOLSETS": {
+                "type": "string",
+                "title": "Toolsets",
+                "description": "Optional toolset filter or preset: all, enterprise, home, or a comma-separated list of domains.",
+                "default": "all"
+            }
+        },
+        "required": ["OMADA_BASE_URL", "OMADA_OMADAC_ID"]
     }
 }
