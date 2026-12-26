@@ -8,6 +8,8 @@
 [![MiguelTVMS/tplink-omada-mcp MCP server](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp/badges/score.svg)](https://glama.ai/mcp/servers/MiguelTVMS/tplink-omada-mcp)
 [![Docker](https://img.shields.io/docker/v/jmtvms/tplink-omada-mcp?sort=semver&label=docker)](https://hub.docker.com/r/jmtvms/tplink-omada-mcp)
 
+[![TP-Link Omada MCP server](https://mcprush.com/badge/tplink-omada-mcp/card.svg)](https://mcprush.com/to/tplink-omada-mcp?ref=badge)
+
 Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, health, incidents, reports, and WAN speed tests.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
