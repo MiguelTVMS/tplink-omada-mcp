@@ -1,7 +1,7 @@
 {
     "name": "tplink-omada-mcp",
     "version": "1.1.0",
-    "description": "Unofficial Model Context Protocol server for TP-Link Omada Controller read-only home and homelab visibility",
+    "description": "Unofficial open-source MCP server for TP-Link Omada Controller. Read sites, devices, clients, Wi-Fi, WAN, and events from Claude Code, Codex, Cursor, and Grok Bot.",
     "type": "module",
     "mcpName": "io.github.MiguelTVMS/tplink-omada-mcp",
     "main": "dist/index.js",
@@ -30,7 +30,7 @@
         "symlinks:fix": "bash scripts/fix-symlinks.sh",
         "symlinks:check": "bash scripts/check-symlinks.sh"
     },
-    "keywords": ["mcp", "model-context-protocol", "tp-link", "omada", "homelab", "wifi", "network"],
+    "keywords": ["claude-code", "codex", "cursor", "grok-bot", "model-context-protocol", "mcp", "mcp-server", "tp-link", "omada", "omada-controller", "networking", "homelab", "wifi", "sdn"],
     "engines": {
         "node": ">=24.0.0"
     },

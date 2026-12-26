@@ -141,7 +141,8 @@ describe('cursor plugin manifest', () => {
         expect(existsSync(logoPath)).toBe(true);
         const svg = readFileSync(logoPath, 'utf8');
         expect(svg).toContain('viewBox="0 0 512 512"');
-        expect(svg.toLowerCase()).not.toContain('tp-link');
+        expect(svg).toContain('aria-label="TP-Link Omada MCP"');
+        expect(svg.replace(/aria-label="[^"]*"/, '').toLowerCase()).not.toContain('tp-link');
     });
 
     it('declares every mcp.json placeholder in variables.properties', () => {
