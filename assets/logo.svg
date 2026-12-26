@@ -1,29 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
-    <title id="title">Omada MCP</title>
-    <desc id="desc">Network controller hub linked to access points on a rounded square plate.</desc>
-    <rect x="16" y="16" width="480" height="480" rx="108" fill="#102433"/>
-    <rect x="40" y="40" width="432" height="432" rx="88" fill="#163247"/>
-    <g fill="none" stroke="#7ED0C8" stroke-width="16" stroke-linecap="round">
-        <path d="M256 168v-28"/>
-        <path d="M168 256h-28"/>
-        <path d="M344 256h28"/>
-        <path d="M196 196l-28-28"/>
-        <path d="M316 196l28-28"/>
-        <path d="M196 316l-28 28"/>
-        <path d="M316 316l28 28"/>
-        <path d="M256 344v28"/>
-    </g>
-    <circle cx="256" cy="112" r="28" fill="#E8F6F4"/>
-    <circle cx="112" cy="256" r="28" fill="#E8F6F4"/>
-    <circle cx="400" cy="256" r="28" fill="#E8F6F4"/>
-    <circle cx="256" cy="400" r="28" fill="#E8F6F4"/>
-    <circle cx="148" cy="148" r="22" fill="#4FB3A8"/>
-    <circle cx="364" cy="148" r="22" fill="#4FB3A8"/>
-    <circle cx="148" cy="364" r="22" fill="#4FB3A8"/>
-    <circle cx="364" cy="364" r="22" fill="#4FB3A8"/>
-    <rect x="176" y="176" width="160" height="160" rx="36" fill="#0C1C28"/>
-    <rect x="204" y="208" width="104" height="18" rx="9" fill="#7ED0C8"/>
-    <rect x="204" y="246" width="72" height="18" rx="9" fill="#4FB3A8"/>
-    <rect x="204" y="284" width="88" height="18" rx="9" fill="#E8F6F4"/>
-    <circle cx="312" cy="293" r="10" fill="#F0C14A"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Omada MCP concept B: enterprise gateway and signal stack">
+  <defs>
+    <linearGradient id="ob-bg" x1="0" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#0E3B3A"/>
+      <stop offset="0.55" stop-color="#082625"/>
+      <stop offset="1" stop-color="#030F0F"/>
+    </linearGradient>
+    <linearGradient id="ob-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="ob-unit" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4FFFD"/>
+      <stop offset="1" stop-color="#BFEDE5"/>
+    </linearGradient>
+    <linearGradient id="ob-unit2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5EEAD4"/>
+      <stop offset="1" stop-color="#14B8A6"/>
+    </linearGradient>
+    <linearGradient id="ob-arc" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#34D399"/>
+      <stop offset="1" stop-color="#A7F3D0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#ob-bg)"/>
+  <rect x="3" y="3" width="506" height="506" rx="109" fill="none" stroke="url(#ob-rim)" stroke-width="6"/>
+
+  <!-- signal arcs -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M150 176a150 150 0 0 1 212 0" stroke="#6EE7B7" stroke-opacity="0.4" stroke-width="22"/>
+    <path d="M184 208a102 102 0 0 1 144 0" stroke="url(#ob-arc)" stroke-width="22"/>
+    <circle cx="256" cy="236" r="15" fill="#ECFDF5"/>
+  </g>
+
+  <!-- rack stack -->
+  <g>
+    <rect x="92" y="282" width="328" height="62" rx="20" fill="url(#ob-unit)"/>
+    <rect x="92" y="356" width="328" height="62" rx="20" fill="url(#ob-unit2)"/>
+    <!-- LEDs -->
+    <circle cx="128" cy="313" r="11" fill="#10B981"/>
+    <circle cx="160" cy="313" r="11" fill="#34D399" fill-opacity="0.55"/>
+    <rect x="300" y="305" width="88" height="16" rx="8" fill="#0F766E" fill-opacity="0.35"/>
+    <circle cx="128" cy="387" r="11" fill="#ECFDF5"/>
+    <circle cx="160" cy="387" r="11" fill="#ECFDF5" fill-opacity="0.55"/>
+    <rect x="300" y="379" width="88" height="16" rx="8" fill="#064E3B" fill-opacity="0.35"/>
+  </g>
 </svg>
