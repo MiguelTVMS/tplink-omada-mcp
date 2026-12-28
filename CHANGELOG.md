@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-28
+
 ### Fixed
 
 - `omada_wan_speed_test` keeps polling while the controller reports status `4`, and fills an empty live result from speed-test history so download, upload, and latency are returned.
