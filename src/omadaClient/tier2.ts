@@ -345,6 +345,7 @@ export async function startWanSpeedTest(
     let latest: unknown = null;
     if (wait) {
         latest = await pollSpeedTest(deps, site, mac, options.pollIntervalMs ?? SPEED_TEST_POLL_MS, options.maxPolls ?? SPEED_TEST_MAX_POLLS);
+        latest = await fillEmptySpeedTestFromHistory(deps, site, mac, latest, { portUuidList, virtualWanIdList });
     } else {
         latest = await readSpeedTestResult(deps, site, mac, false);
     }
@@ -485,7 +486,7 @@ async function pollSpeedTest(deps: Tier2Deps, site: ResolvedSite, mac: string, i
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
         latest = await readSpeedTestResult(deps, site, mac, true);
         const status = asRecord(latest).status;
-        if (status !== 2) {
+        if (!isSpeedTestInProgress(status)) {
             return latest;
         }
         if (attempt < maxPolls - 1) {
@@ -493,6 +494,102 @@ async function pollSpeedTest(deps: Tier2Deps, site: ResolvedSite, mac: string, i
         }
     }
     return latest;
+}
+
+function isSpeedTestInProgress(status: unknown): boolean {
+    return status === 2 || status === 4;
+}
+
+function hasUsableSpeedTestResults(latest: unknown): boolean {
+    return asRecords(asRecord(latest).portSpeedResults).some((row) => [row.down, row.up, row.latency].some(isFiniteNumber));
+}
+
+function isFiniteNumber(value: unknown): boolean {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+async function fillEmptySpeedTestFromHistory(
+    deps: Tier2Deps,
+    site: ResolvedSite,
+    mac: string,
+    latest: unknown,
+    options: { portUuidList: string[]; virtualWanIdList: string[] }
+): Promise<unknown> {
+    if (isSpeedTestInProgress(asRecord(latest).status) || hasUsableSpeedTestResults(latest)) {
+        return latest;
+    }
+
+    const matches: Array<Record<string, unknown>> = [];
+    for (const portUuid of options.portUuidList) {
+        const row = await readCompletedSpeedTestHistory(deps, site, mac, { portUuid });
+        if (row) {
+            matches.push(row);
+        }
+    }
+    for (const virtualWanId of options.virtualWanIdList) {
+        const row = await readCompletedSpeedTestHistory(deps, site, mac, { virtualWanId });
+        if (row) {
+            matches.push(row);
+        }
+    }
+    if (matches.length === 0) {
+        return latest;
+    }
+
+    const live = asRecord(latest);
+    return {
+        ...live,
+        status: typeof live.status === 'number' ? live.status : 1,
+        portSpeedResults: matches,
+    };
+}
+
+async function readCompletedSpeedTestHistory(
+    deps: Tier2Deps,
+    site: ResolvedSite,
+    mac: string,
+    filter: { portUuid?: string; virtualWanId?: string }
+): Promise<Record<string, unknown> | undefined> {
+    const body: Record<string, string | number> = filter.portUuid
+        ? { currentPage: 1, currentPageSize: 20, portUuid: filter.portUuid }
+        : { currentPage: 1, currentPageSize: 20, virtualWanId: String(filter.virtualWanId ?? '') };
+
+    const paths = [
+        sitePath(deps, site, `/gateways/${mac}/speedTestResult/dateList`),
+        sitePath(deps, site, `/gateways/${mac}/speed-test-result/date-list`),
+    ];
+    for (const path of paths) {
+        try {
+            const response = await deps.request.post<OmadaApiResponse<unknown>>(path, { body });
+            const result = deps.request.ensureSuccess(response);
+            const match = pickCompletedHistoryRow(historyRows(result));
+            if (match) {
+                return match;
+            }
+        } catch {
+            // History is a fallback for an empty live result. Keep the live snapshot if this path fails.
+        }
+    }
+    return undefined;
+}
+
+function historyRows(result: unknown): Array<Record<string, unknown>> {
+    if (Array.isArray(result)) {
+        return asRecords(result);
+    }
+    return asRecords(asRecord(result).data);
+}
+
+function pickCompletedHistoryRow(rows: Array<Record<string, unknown>>): Record<string, unknown> | undefined {
+    const completed = rows.filter((row) => isFiniteNumber(row.down) && isFiniteNumber(row.up) && isFiniteNumber(row.latency));
+    if (completed.length === 0) {
+        return undefined;
+    }
+    return completed.reduce((best, row) => (historyTime(row) >= historyTime(best) ? row : best));
+}
+
+function historyTime(row: Record<string, unknown>): number {
+    return typeof row.time === 'number' ? row.time : 0;
 }
 
 async function listCustomers(deps: Tier2Deps, warnings: ToolWarning[]): Promise<Array<Record<string, unknown>>> {

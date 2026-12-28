@@ -154,6 +154,18 @@ export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermi
     },
     {
         method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult/dateList',
+        omada63: ['Site Dashboard Manager View Only'],
+        omada65: ['Site Dashboard Page View Only'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result/date-list',
+        omada63: [],
+        omada65: ['Site Dashboard Page View Only'],
+    },
+    {
+        method: 'POST',
         path: '/openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTest',
         omada63: ['Site Dashboard Manager Modify'],
         omada65: ['Site Dashboard Page Modify'],
