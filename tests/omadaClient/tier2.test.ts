@@ -35,8 +35,12 @@ function isSpeedTestStart(url: string, init: RequestInit): boolean {
     return init.method === 'POST' && (url.includes('/speedTest') || (url.includes('/speed-test') && !url.includes('/speed-test-result')));
 }
 
+function isSpeedTestHistory(url: string, init: RequestInit): boolean {
+    return init.method === 'POST' && (url.includes('/speedTestResult/dateList') || url.includes('/speed-test-result/date-list'));
+}
+
 function isSpeedTestResult(url: string): boolean {
-    return url.includes('/speedTestResult') || url.includes('/speed-test-result');
+    return (url.includes('/speedTestResult') || url.includes('/speed-test-result')) && !url.includes('dateList') && !url.includes('date-list');
 }
 
 describe('Tier 2 client methods', () => {
@@ -518,7 +522,7 @@ describe('Tier 2 client methods', () => {
             if (init.method === 'POST' && url.includes('/speedTest')) {
                 return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
             }
-            if (url.includes('/speedTestResult')) {
+            if (url.includes('/speedTestResult') && !url.includes('/dateList')) {
                 return jsonResponse(omadaOk({ status: 1, portSpeedResults: [{ down: 880, up: 860 }] }));
             }
             if (url.includes('/speed-test')) {
@@ -611,6 +615,241 @@ describe('Tier 2 client methods', () => {
             return omadaOk({});
         });
         await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).rejects.toThrow(/result missing/);
+    });
+
+    it('keeps polling while the controller reports status 4', async () => {
+        vi.useFakeTimers();
+        let polls = 0;
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestResult(url)) {
+                polls += 1;
+                if (polls === 1) {
+                    return omadaOk({ status: 4, portSpeedResults: [] });
+                }
+                if (polls === 2) {
+                    return omadaOk({ status: 2, portSpeedResults: [] });
+                }
+                return omadaOk({ status: 1, portSpeedResults: [{ down: 940, up: 910, latency: 12 }] });
+            }
+            return omadaOk({});
+        });
+        const pending = omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 10, maxPolls: 5 });
+        await vi.runAllTimersAsync();
+        await expect(pending).resolves.toMatchObject({
+            latest: { status: 1, portSpeedResults: [{ down: 940, up: 910, latency: 12 }] },
+        });
+        expect(polls).toBe(3);
+        vi.useRealTimers();
+    });
+
+    it('fills an empty live result from speed-test history after the test finishes', async () => {
+        vi.useFakeTimers();
+        let polls = 0;
+        const { client, requests } = createMockHttp((url, init) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/internet')) {
+                return jsonResponse(omadaOk({ portUuids: ['wan-1'] }));
+            }
+            if (isSpeedTestStart(url, init)) {
+                return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
+            }
+            if (isSpeedTestHistory(url, init)) {
+                return jsonResponse(
+                    omadaOk({
+                        totalRows: 2,
+                        currentPage: 1,
+                        currentSize: 20,
+                        data: [
+                            { time: Date.now() - 86_400_000, status: 1, down: 100, up: 90, latency: 40 },
+                            { time: Date.now(), status: 1, down: 812, up: 640, latency: 18, isp: 'Example ISP' },
+                        ],
+                    })
+                );
+            }
+            if (isSpeedTestResult(url)) {
+                polls += 1;
+                return jsonResponse(omadaOk(polls === 1 ? { status: 4, portSpeedResults: [] } : { status: 0, portSpeedResults: [] }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        const pending = omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 10, maxPolls: 4 });
+        await vi.runAllTimersAsync();
+        const result = await pending;
+        expect(result.latest).toMatchObject({
+            status: 0,
+            portSpeedResults: [{ down: 812, up: 640, latency: 18, isp: 'Example ISP' }],
+        });
+        const history = requests.find((item) => isSpeedTestHistory(item.url, item.init));
+        expect(history?.url).toContain('/speedTestResult/dateList');
+        expect(history?.init.body).toBe(JSON.stringify({ currentPage: 1, currentPageSize: 20, portUuid: 'wan-1' }));
+        vi.useRealTimers();
+    });
+
+    it('falls back to the 6.5 history path and virtual WAN history when the live result is empty', async () => {
+        const { client, requests } = createMockHttp((url, init) => {
+            if (url.includes('/devices')) {
+                return jsonResponse(devicesPayload());
+            }
+            if (url.includes('/internet')) {
+                return jsonResponse(
+                    omadaOk({
+                        supportVirtualWan: true,
+                        portOnlineStatus: { virtualWanOnlineStatus: [{ virtualWanId: 'vw-1' }] },
+                    })
+                );
+            }
+            if (url.includes('/available-virtual-wans')) {
+                return jsonResponse(omadaOk({ wanPorts: [] }));
+            }
+            if (isSpeedTestStart(url, init)) {
+                return jsonResponse(omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' }));
+            }
+            if (init.method === 'POST' && url.includes('/speedTestResult/dateList')) {
+                return jsonResponse({ errorCode: -1, msg: 'dateList missing' }, 404);
+            }
+            if (init.method === 'POST' && url.includes('/speed-test-result/date-list')) {
+                return jsonResponse(omadaOk([{ time: 1_700_000_000, down: 700, up: 500, latency: 22 }]));
+            }
+            if (isSpeedTestResult(url)) {
+                return jsonResponse(omadaOk({ status: 1, portSpeedResults: [] }));
+            }
+            return jsonResponse(omadaOk({}));
+        });
+        const omada = new OmadaClient(config, client);
+        const result = await omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 });
+        expect(result.latest).toMatchObject({
+            status: 1,
+            portSpeedResults: [{ down: 700, up: 500, latency: 22 }],
+        });
+        expect(requests.some((item) => item.url.includes('/speed-test-result/date-list'))).toBe(true);
+        const history = requests.find((item) => item.init.method === 'POST' && item.url.includes('/speed-test-result/date-list'));
+        expect(history?.init.body).toBe(JSON.stringify({ currentPage: 1, currentPageSize: 20, virtualWanId: 'vw-1' }));
+    });
+
+    it('returns the in-progress status 4 result after the poll budget is exhausted', async () => {
+        vi.useFakeTimers();
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestResult(url)) {
+                return omadaOk({ status: 4, portSpeedResults: [] });
+            }
+            if (isSpeedTestHistory(url, init)) {
+                throw new Error('history should not run while status 4 is still in progress');
+            }
+            return omadaOk({});
+        });
+        const pending = omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 5, maxPolls: 2 });
+        await vi.runAllTimersAsync();
+        await expect(pending).resolves.toMatchObject({ latest: { status: 4 } });
+        vi.useRealTimers();
+    });
+
+    it('treats upload or latency live rows as complete and skips history', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestHistory(url, init)) {
+                throw new Error('history should not run when live measurements exist');
+            }
+            if (isSpeedTestResult(url)) {
+                return omadaOk({ status: 1, portSpeedResults: [{ up: 640 }, { latency: 18 }] });
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).resolves.toMatchObject({
+            latest: { status: 1, portSpeedResults: [{ up: 640 }, { latency: 18 }] },
+        });
+    });
+
+    it('fills missing live status from history and ignores unmatched virtual WAN rows', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({
+                    portUuids: ['wan-1'],
+                    supportVirtualWan: true,
+                    portOnlineStatus: { virtualWanOnlineStatus: [{ id: 'vw-1' }] },
+                });
+            }
+            if (url.includes('/available-virtual-wans')) {
+                return omadaOk({ wanPorts: [] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestHistory(url, init)) {
+                const body = JSON.parse(String(init.body ?? '{}')) as { portUuid?: string };
+                if (body.portUuid === 'wan-1') {
+                    return omadaOk({
+                        data: [
+                            { down: 100, up: 90, latency: 40 },
+                            { time: Date.now(), down: 812, up: 640, latency: 18 },
+                        ],
+                    });
+                }
+                return omadaOk({ data: [] });
+            }
+            if (isSpeedTestResult(url)) {
+                return omadaOk({ portSpeedResults: [] });
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).resolves.toMatchObject({
+            latest: { status: 1, portSpeedResults: [{ down: 812, up: 640, latency: 18 }] },
+        });
+    });
+
+    it('keeps the empty live result when history has no completed row', async () => {
+        const omada = clientWith((url, init) => {
+            if (url.includes('/devices')) {
+                return devicesPayload();
+            }
+            if (url.includes('/internet')) {
+                return omadaOk({ portUuids: ['wan-1'] });
+            }
+            if (isSpeedTestStart(url, init)) {
+                return omadaOk({ deviceMac: 'AA-BB-CC-DD-EE-03' });
+            }
+            if (isSpeedTestHistory(url, init)) {
+                return omadaOk({ data: [{ status: 2, down: 'n/a' }] });
+            }
+            if (isSpeedTestResult(url)) {
+                return omadaOk({ status: 1, portSpeedResults: [] });
+            }
+            return omadaOk({});
+        });
+        await expect(omada.startWanSpeedTest(site, { wait: true, pollIntervalMs: 1, maxPolls: 1 })).resolves.toMatchObject({
+            latest: { status: 1, portSpeedResults: [] },
+        });
     });
 
     it('starts a speed test from site internet when gateway internet fails on 6.3', async () => {

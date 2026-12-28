@@ -86,7 +86,7 @@ omada-mcp/
 
 `sites/list` already covers MSP site listing (`GET /openapi/v1/msp/{mspId}/sites`). The planned `msp/sites` leaf is reserved for later MSP administration capabilities and is not a second site-list tool.
 
-`wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. WAN port UUIDs come from `GET .../gateways/{gatewayMac}/internet`, then site `GET .../internet` when the gateway read fails or returns no ports. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result. `omada_wan` and `omada_overview` use the same result-path order.
+`wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. WAN port UUIDs come from `GET .../gateways/{gatewayMac}/internet`, then site `GET .../internet` when the gateway read fails or returns no ports. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. Status `4` is treated as still running. When the live result is empty after the test finishes, history is read with `POST .../speedTestResult/dateList`, then `POST .../speed-test-result/date-list`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result. `omada_wan` and `omada_overview` use the same result-path order.
 
 ## Section 2 — Tool-to-API Tree (`tools/`)
 
@@ -299,7 +299,9 @@ tools/
 │   │   └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test
 │   └── wan/speed-test
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult
-│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result
+│       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speedTestResult/dateList
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/gateways/{gatewayMac}/speed-test-result/date-list
 ├── omada_health
 │   ├── devices/list
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
