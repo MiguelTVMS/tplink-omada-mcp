@@ -1,0 +1,23 @@
+# Throwaway Omada Software Controller for local integration testing.
+# Start it with `npm run integration:up` or `npm run test:integration`, which pass VERSION as the env file.
+name: tplink-omada-mcp-integration
+
+services:
+    omada-controller:
+        image: mbentley/omada-controller:${OMADA_CONTROLLER_VERSION:?Run through the npm integration scripts or pass --env-file tests/integration/VERSION}
+        networks:
+            - isolated
+        ports:
+            - "127.0.0.1:8043:8043"
+        environment:
+            MANAGE_HTTPS_PORT: "8043"
+            TZ: Etc/UTC
+        ulimits:
+            nofile:
+                soft: 4096
+                hard: 8192
+        stop_grace_period: 60s
+
+networks:
+    isolated:
+        driver: bridge

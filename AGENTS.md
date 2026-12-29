@@ -63,11 +63,15 @@ Reference `.env.example`. Primary variables:
 - `docs/known-behaviors.md` — controller-version and endpoint notes
 - `src/utils/logger.ts` — central logger
 - `tests/` — offline tests with mocked HTTP
+- `tests/integration/` — opt-in Docker Omada controller harness
 
 ## Testing
 
-- Use Vitest. All tests must be 100% offline with mocked HTTP.
+- Use Vitest. All unit tests (`npm test`, `npm run test:coverage`) must be 100% offline with mocked HTTP.
 - **Never contact `omada.miguel.ms` or any live Omada controller or home network device.**
+- The only exception is the opt-in integration harness in `tests/integration/` (`npm run test:integration`), which runs against an isolated, throwaway Docker Omada Software Controller. Integration tests use the `*.integration.ts` suffix and must never be picked up by the unit suite or added to the per-PR CI job.
+- The harness may only talk to `https://127.0.0.1:8043` on a bridge network, with Cloud Access off. Never use host networking, and never load `.env` or home controller credentials or data into it. Seed it with `tests/integration/seed.ts` using generated throwaway credentials. Do not commit controller databases, backups, keystores, or API keys.
+- Pin the harness image to a full stable `mbentley/omada-controller` version in `tests/integration/VERSION`. Never use `latest`. `.github/workflows/omada-controller-update.yml` proposes bumps as pull requests; do not auto-merge them.
 - Run `npm run test:coverage`. Thresholds are 90% lines/statements/functions/branches, including HTTP transport, auth, and request layers.
 - Keep `docs/capability-map.md` aligned with the registered tools. `tests/capability-map.test.ts` fails if a tool or implemented capability drifts.
 - Coverage exclusions for `omadaClient/index.ts`, `server/http.ts`, `server/stream.ts`, and `omadaClient/request.ts` are not allowed.
@@ -117,6 +121,6 @@ If they are lost, run `npm run symlinks:fix`. Verify with `npm run symlinks:chec
 - Do not use TypeScript `any`.
 - Use `src/utils/logger.ts`. Never log secrets, keys, tokens, or raw tool arguments at info level.
 - Every tool must provide `outputSchema` and `structuredContent`. Read-only tools set `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. `omada_wan_speed_test` is an action: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`.
-- Live Omada controller access is allowed only during development on the development machine. Never contact `omada.miguel.ms` or use those credentials from CI, GitHub Actions, scheduled jobs, or tests. The only approved live write is starting a WAN speed test; no other writes or configuration changes.
+- Live Omada controller access is allowed only during development on the development machine. Never contact `omada.miguel.ms` or use those credentials from CI, GitHub Actions, scheduled jobs, or tests. The only approved live write is starting a WAN speed test; no other writes or configuration changes. Test write tools against the isolated Docker controller in `tests/integration/`.
 - Streamable HTTP sessions must stay bounded: max session cap, idle TTL eviction, and cleanup on close.
 - Keep `README.md` and `README.Docker.md` aligned with the current env vars, tools, and HTTP-only container behavior.

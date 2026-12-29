@@ -1,0 +1,11 @@
+{
+    "extends": "../../tsconfig.json",
+    "compilerOptions": {
+        "rootDir": "../..",
+        "noEmit": true,
+        "declaration": false,
+        "sourceMap": false
+    },
+    "include": ["./**/*.ts", "../integration-harness.test.ts", "../../scripts/bump-omada-controller.ts"],
+    "exclude": []
+}

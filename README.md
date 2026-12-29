@@ -224,7 +224,23 @@ npm run build
 npm run test:coverage
 ```
 
-Never point tests or local experiments at a live controller. The test suite uses mocked HTTP only.
+Never point tests at a live controller. `npm test` and `npm run test:coverage` use mocked HTTP only.
+
+### Integration testing with a Docker controller
+
+An opt-in harness runs the MCP tools against a throwaway Omada Software Controller in Docker. Use it to try write tools without touching your own network. It needs Docker with Compose and a CPU that supports AVX on amd64 or armv8.2-a on arm64.
+
+```bash
+npm run test:integration   # start a fresh controller, seed it, run the tests, remove it
+npm run integration:up     # start and seed a controller and leave it running
+npm run integration:down   # remove the controller and its data
+```
+
+The harness lives in `tests/integration/`. The image is pinned in `tests/integration/VERSION`, and a scheduled workflow opens a pull request when a newer stable `mbentley/omada-controller` release appears.
+
+The seed script completes first-run setup without the web UI. It turns Cloud Access off, creates a local admin, sets up one site named `MCP Integration` with the `MCP-Integration` SSID, and creates a Full Access Open API key. All passwords are generated for each run. The credentials are written to the git-ignored `tests/integration/.env.integration`. The harness never reads your `.env`.
+
+Only port 8043 is published, on `127.0.0.1`. The controller has no devices or clients, so tools that need them can only be checked against empty results. The seed script relies on the controller's internal setup API, so rerun `npm run test:integration` before merging a version bump.
 
 Canonical contributor instructions live in [AGENTS.md](AGENTS.md).
 
