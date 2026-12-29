@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in `npm run test:integration` harness that runs against a seeded Docker Omada Software Controller.
+
 ## [1.1.1] - 2026-12-28
 
 ### Fixed
