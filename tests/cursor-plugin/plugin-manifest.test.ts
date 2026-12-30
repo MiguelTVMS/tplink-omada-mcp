@@ -164,6 +164,14 @@ describe('cursor plugin manifest', () => {
         }
     });
 
+    it('forwards OMADA_ENABLE_WRITES with a false default', () => {
+        const writes = plugin.variables?.properties.OMADA_ENABLE_WRITES;
+        expect(writes).toBeDefined();
+        expect(writes?.default).toBe('false');
+        expect(writes?.enum).toEqual(['true', 'false']);
+        expect(mcp.mcpServers.omada.env?.OMADA_ENABLE_WRITES).toBe('${OMADA_ENABLE_WRITES}');
+    });
+
     it('uses only supported JSON Schema keywords in variables', () => {
         const keywords = new Set<string>();
         collectSchemaKeywords(plugin.variables, keywords);

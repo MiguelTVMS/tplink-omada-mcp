@@ -41,7 +41,7 @@ export function parseCliArgs(argv: string[]): CliOptions {
 
 export function formatCliHelp(): string {
     return [
-        'tplink-omada-mcp — unofficial read-only MCP server for TP-Link Omada Controller',
+        'tplink-omada-mcp — unofficial MCP server for TP-Link Omada Controller',
         '',
         'Usage:',
         '  tplink-omada-mcp                 Start stdio transport (default, for desktop MCP clients)',
@@ -57,6 +57,7 @@ export function formatCliHelp(): string {
         '  MCP_TRANSPORT=stdio|http',
         '  MCP_SERVER_USE_HTTP=true|false',
         '  OMADA_TOOLSETS=all|enterprise|home|sites,devices,...',
+        '  OMADA_ENABLE_WRITES=true|false',
         '',
     ].join('\n');
 }

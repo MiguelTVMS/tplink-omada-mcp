@@ -51,7 +51,7 @@ docker run --rm -p 3000:3000 \
 
 ## Tools
 
-The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` keeps the Tier 1 set. `all` and `enterprise` also register the Tier 2 tools:
+The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` keeps the Tier 1 set. `all` and `enterprise` also register the Tier 2 tools. Tier 3 write tools stay omitted until `OMADA_ENABLE_WRITES=true`. When writes are enabled, a write tool registers only if its domain is already enabled, including home-domain writes with `OMADA_TOOLSETS=home`. Write tools take `confirm` default `false` for a dry-run. No Tier 3 write tools ship in the current image. Live write tests run only against the isolated Docker harness, never against a home controller:
 
 | Tool                    | Purpose                                                     |
 | ----------------------- | ----------------------------------------------------------- |
@@ -104,6 +104,7 @@ Common optional values:
 | `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                                                                                            |
 | `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                                                                                            |
 | `OMADA_TOOLSETS`                       | `all`                 | `all`, `enterprise`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
+| `OMADA_ENABLE_WRITES`                  | `false`               | Set `true` to register Tier 3 write tools for enabled domains. Default installs stay on the current Tier 1 and Tier 2 surface                                                              |
 | `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                                                                                |
 | `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                                                                                         |
 | `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                                                                                   |

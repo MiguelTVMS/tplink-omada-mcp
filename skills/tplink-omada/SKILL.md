@@ -18,7 +18,7 @@ Required:
 - `OMADA_OMADAC_ID`
 - One auth mode: `OMADA_API_KEY` (`AK-...`, Controller 6.4+) or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET` (6.3+)
 
-Optional: `OMADA_MSP_ID`, `OMADA_SITE_ID`, `OMADA_STRICT_SSL`, `OMADA_CA_CERT_PATH`, `OMADA_TIMEOUT`, `OMADA_TOOLSETS`.
+Optional: `OMADA_MSP_ID`, `OMADA_SITE_ID`, `OMADA_STRICT_SSL`, `OMADA_CA_CERT_PATH`, `OMADA_TIMEOUT`, `OMADA_TOOLSETS`, `OMADA_ENABLE_WRITES`. Leave `OMADA_ENABLE_WRITES=false` unless the user explicitly wants Tier 3 write tools. No write tools ship in the current release.
 
 Prefer `OMADA_CA_CERT_PATH` for self-signed controllers. Leave `OMADA_STRICT_SSL=true` unless the user is testing locally.
 

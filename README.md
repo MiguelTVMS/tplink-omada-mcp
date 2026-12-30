@@ -10,7 +10,7 @@
 
 [![TP-Link Omada MCP server](https://mcprush.com/badge/tplink-omada-mcp/card.svg)](https://mcprush.com/to/tplink-omada-mcp?ref=badge)
 
-Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, health, incidents, reports, and WAN speed tests.
+Unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It gives AI clients a compact view of a home, homelab, or enterprise network: sites, overview, devices, clients, Wi-Fi, LAN, WAN, events, troubleshooting, fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, health, incidents, reports, and WAN speed tests. Optional Tier 3 writes stay off until `OMADA_ENABLE_WRITES=true`.
 
 > **Unofficial / not affiliated with TP-Link.** This project is not endorsed by, sponsored by, or affiliated with TP-Link or Omada.
 
@@ -52,6 +52,8 @@ See [docs/capability-map.md](docs/capability-map.md) for the paired access tree 
 Most tools accept optional `site` (name or ID) and `detail` (`summary` or `full`). If the controller has a single site, or `OMADA_SITE_ID` is set, `site` can be omitted. `omada_list_sites` accepts an optional `query`. `omada_get_device` and `omada_get_client` require a device or client identifier. `omada_events` also accepts `kind`, `module`, `hours`, `page`, and `pageSize`. `omada_troubleshoot` requires `target`. `omada_wan_speed_test` accepts optional `gateway` and `wait`. `omada_health` accepts `view`, `device`, `client`, `hours`, `start`, and `end`. `omada_incidents` accepts optional `device`, `client`, `incidentId`, `anomalyCode`, and `category`. `omada_reports` accepts optional `tab` and `topK`.
 
 Limit the registered tools with `OMADA_TOOLSETS` or `--toolsets`. Valid values are the domain names above plus presets `all` (default), `enterprise`, and `home`. `all` and `enterprise` enable every domain, including Tier 2. `home` enables the Tier 1 domains and registers only Tier 1 tools.
+
+Tier 3 write tools stay omitted from `tools/list` until `OMADA_ENABLE_WRITES=true`. When writes are enabled, a write tool registers only if its domain is already enabled. `home` plus writes enabled may register home-domain writes once those tools ship. Write tools take `confirm` (default `false`), which is a dry-run that returns the planned method, path, and redacted body. `confirm: true` sends the write. Passwords are tool arguments and are redacted. No Tier 3 write tools ship in the current release. Live write tests run only against the isolated Docker controller.
 
 ## Compatibility
 
@@ -119,7 +121,7 @@ On Omada Controller 6.3, replace `OMADA_API_KEY` with `OMADA_CLIENT_ID` and `OMA
 
 This repository is also a Grok Build / Cursor marketplace plugin. The manifest is [`.cursor-plugin/plugin.json`](.cursor-plugin/plugin.json). Root [`mcp.json`](mcp.json) starts `npx -y tplink-omada-mcp` and maps Omada Open API settings to plugin variables such as `${OMADA_BASE_URL}`. Set those values in the plugin dashboard. Do not commit secrets.
 
-Required variables are `OMADA_BASE_URL` and `OMADA_OMADAC_ID`, plus either `OMADA_API_KEY` or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`. Optional variables include `OMADA_MSP_ID`, `OMADA_SITE_ID`, `OMADA_STRICT_SSL`, `OMADA_CA_CERT_PATH`, `OMADA_TIMEOUT`, and `OMADA_TOOLSETS`.
+Required variables are `OMADA_BASE_URL` and `OMADA_OMADAC_ID`, plus either `OMADA_API_KEY` or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`. Optional variables include `OMADA_MSP_ID`, `OMADA_SITE_ID`, `OMADA_STRICT_SSL`, `OMADA_CA_CERT_PATH`, `OMADA_TIMEOUT`, `OMADA_TOOLSETS`, and `OMADA_ENABLE_WRITES`.
 
 Optional flags:
 
@@ -182,6 +184,7 @@ See [`.env.example`](.env.example) for a copy-paste template. Values below match
 | `OMADA_CA_CERT_PATH`  | no            | —       | PEM path for a custom CA. Appended to Node `tls.rootCertificates`                                                                                                                                 |
 | `OMADA_TIMEOUT`       | no            | `30000` | HTTP request timeout in milliseconds                                                                                                                                                              |
 | `OMADA_TOOLSETS`      | no            | `all`   | Comma-separated domains or presets: `all`, `enterprise`, `home`, `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
+| `OMADA_ENABLE_WRITES` | no            | `false` | Set `true` to register Tier 3 write tools for enabled domains. Default installs stay on the current Tier 1 and Tier 2 surface                                                                     |
 
 Provide `OMADA_API_KEY`, or both `OMADA_CLIENT_ID` and `OMADA_CLIENT_SECRET`.
 
@@ -224,7 +227,23 @@ npm run build
 npm run test:coverage
 ```
 
-Never point tests or local experiments at a live controller. The test suite uses mocked HTTP only.
+Never point tests at a live controller. `npm test` and `npm run test:coverage` use mocked HTTP only.
+
+### Integration testing with a Docker controller
+
+An opt-in harness runs the MCP tools against a throwaway Omada Software Controller in Docker. Use it to try write tools without touching your own network. Integration tests stay local-only: they are out of `npm test`, `npm run test:coverage`, and the per-PR CI job. The harness needs Docker with Compose and a CPU that supports AVX on amd64 or armv8.2-a on arm64.
+
+```bash
+npm run test:integration   # start a fresh controller, seed it, run the tests, remove it
+npm run integration:up     # start and seed a controller and leave it running
+npm run integration:down   # remove the controller and its data
+```
+
+The harness lives in `tests/integration/`. The image is pinned in `tests/integration/VERSION`, and a scheduled workflow opens a pull request when a newer stable `mbentley/omada-controller` release appears.
+
+The seed script completes first-run setup without the web UI. It turns Cloud Access off, creates a local admin, sets up one site named `MCP Integration` with the `MCP-Integration` SSID, and creates a Full Access Open API key. All passwords are generated for each run. The credentials are written to the git-ignored `tests/integration/.env.integration`. The harness never reads your `.env`.
+
+Only port 8043 is published, on `127.0.0.1`. The controller has no devices or clients, so tools that need them can only be checked against empty results. The seed script relies on the controller's internal setup API, so rerun `npm run test:integration` before merging a version bump.
 
 Canonical contributor instructions live in [AGENTS.md](AGENTS.md).
 

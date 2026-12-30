@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+### Added
+
+- Tier 3 write foundation from #119: `put()` and `patch()` on the request layer, `OMADA_ENABLE_WRITES` default `false`, confirm/dry-run helpers, and secret redaction. This release does not include the eight planned write tools. Writes stay off unless `OMADA_ENABLE_WRITES=true`. With writes disabled, `tools/list` remains the current Tier 1 and Tier 2 surface.
+- Opt-in `npm run test:integration` harness that runs against a seeded Docker Omada Software Controller.
+
 ## [1.1.1] - 2026-12-28
 
 ### Fixed

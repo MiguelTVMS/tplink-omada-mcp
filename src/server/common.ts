@@ -19,6 +19,26 @@ export const SPEED_TEST_ANNOTATIONS = {
     idempotentHint: false,
 } as const;
 
+export const WRITE_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+} as const;
+
+export const DESTRUCTIVE_WRITE_ANNOTATIONS = {
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+} as const;
+
+export const confirmField = z
+    .boolean()
+    .optional()
+    .default(false)
+    .describe(
+        'false (default) is a dry-run: resolve the target, plan the request, and return the redacted method, path, and body without sending the write. true sends the write.'
+    );
+
 export const siteField = z
     .string()
     .min(1)
@@ -79,7 +99,7 @@ export function createServer(): McpServer {
     return new McpServer(
         {
             name: 'tplink-omada-mcp',
-            version: '1.1.1',
+            version: '1.2.0',
         },
         {
             instructions: SERVER_INSTRUCTIONS,

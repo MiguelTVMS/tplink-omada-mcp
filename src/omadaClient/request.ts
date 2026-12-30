@@ -13,6 +13,8 @@ const MAX_RATE_LIMIT_RETRIES = 4;
 const DEFAULT_PAGE_SIZE = 100;
 const API_KEY_EXPIRED_CODE = -44112;
 
+export type OmadaHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
+
 export interface RequestOptions {
     params?: Record<string, string | number | boolean | undefined>;
     apiVersion?: string;
@@ -33,6 +35,14 @@ export class RequestHandler {
 
     public async post<T>(path: string, options: RequestOptions = {}): Promise<T> {
         return await this.request<T>('POST', path, options, true, 0);
+    }
+
+    public async put<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return await this.request<T>('PUT', path, options, true, 0);
+    }
+
+    public async patch<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return await this.request<T>('PATCH', path, options, true, 0);
     }
 
     public async fetchPaginated<T>(path: string, options: RequestOptions = {}, pageSize = DEFAULT_PAGE_SIZE): Promise<T[]> {
@@ -92,7 +102,13 @@ export class RequestHandler {
         return `/openapi/v1/msp/${encodeURIComponent(mspId)}${normalized}`;
     }
 
-    private async request<T>(method: string, path: string, options: RequestOptions, retryAuth: boolean, rateLimitAttempt: number): Promise<T> {
+    private async request<T>(
+        method: OmadaHttpMethod,
+        path: string,
+        options: RequestOptions,
+        retryAuth: boolean,
+        rateLimitAttempt: number
+    ): Promise<T> {
         const url = this.buildUrl(path, options.params);
         const authorization = await this.auth.getAuthorizationHeader();
         const headers: Record<string, string> = {
