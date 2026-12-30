@@ -206,6 +206,50 @@ describe('RequestHandler', () => {
         ).resolves.toEqual(omadaOk({ patched: true }));
     });
 
+    it('deletes with the same auth, retry, and permission path as the other methods', async () => {
+        const { client, requests } = createMockHttp(() => jsonResponse(omadaOk({})));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        await expect(request.delete(request.buildOrgPath('/sites/s1/lan-networks/lan-1'))).resolves.toEqual(omadaOk({}));
+        expect(requests[0]?.init.method).toBe('DELETE');
+        expect(requests[0]?.init.headers).toMatchObject({ Authorization: 'Bearer AK-abc' });
+
+        vi.useFakeTimers();
+        let calls = 0;
+        const rateLimited = createMockHttp(() => {
+            calls += 1;
+            if (calls === 1) {
+                return jsonResponse({ errorCode: -7132, msg: 'too many requests' });
+            }
+            return jsonResponse(omadaOk({ deleted: true }));
+        });
+        const deleteRequest = new RequestHandler(rateLimited.client, new AuthManager(rateLimited.client, config), config);
+        const pending = deleteRequest.delete(deleteRequest.buildOrgPath('/sites/s1/setting/service/dhcp/AA-BB-CC-DD-EE-FF'));
+        await vi.runAllTimersAsync();
+        await expect(pending).resolves.toEqual(omadaOk({ deleted: true }));
+        vi.useRealTimers();
+
+        let deleteCalls = 0;
+        const oauth: OmadaConnectionConfig = {
+            ...config,
+            authMode: 'client-credentials',
+            apiKey: undefined,
+            clientId: 'id',
+            clientSecret: 'secret',
+        };
+        const authRetry = createMockHttp((url) => {
+            if (url.includes('/openapi/authorize/token')) {
+                return jsonResponse(omadaOk({ accessToken: 'AT-1', tokenType: 'bearer', expiresIn: 7200, refreshToken: 'RT' }));
+            }
+            deleteCalls += 1;
+            if (deleteCalls === 1) {
+                return jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 401);
+            }
+            return jsonResponse(omadaOk({ deleted: true }));
+        });
+        const authDelete = new RequestHandler(authRetry.client, new AuthManager(authRetry.client, oauth), oauth);
+        await expect(authDelete.delete(authDelete.buildOrgPath('/sites/s1/nat/port-forwardings/pf-1'))).resolves.toEqual(omadaOk({ deleted: true }));
+    });
+
     it('adds a 6.4+ hint when an API key receives -44112', async () => {
         const { client } = createMockHttp(() => jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 200));
         const request = new RequestHandler(client, new AuthManager(client, config), config);

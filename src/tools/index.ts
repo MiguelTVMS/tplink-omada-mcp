@@ -6,6 +6,7 @@ import { detailField, READ_ONLY_ANNOTATIONS, SPEED_TEST_ANNOTATIONS, siteField, 
 
 import { getToolCatalogEntry, isToolRegistered } from './catalog.js';
 import { TOOLSET_DOMAINS, type ToolsetDomain, type ToolsetMaxTier } from './toolsets.js';
+import { registerWriteTools } from './write-tools.js';
 
 const warningSchema = z.object({
     source: z.string(),
@@ -138,19 +139,30 @@ export function registerAllTools(
                 inputSchema: z.object({
                     site: siteField,
                     query: z.string().optional().describe('Optional name, IP, or MAC filter.'),
+                    view: z
+                        .enum(['adopted', 'pending'])
+                        .optional()
+                        .default('adopted')
+                        .describe('adopted lists managed devices. pending lists devices waiting to be adopted.'),
                     detail: detailField,
                 }),
                 outputSchema: z.object({
                     site: z.record(z.string(), z.unknown()),
+                    view: z.enum(['adopted', 'pending']).optional(),
                     devices: z.array(z.record(z.string(), z.unknown())),
                 }),
                 annotations: READ_ONLY_ANNOTATIONS,
             },
-            wrapToolHandler('omada_list_devices', async ({ site, query, detail }) => {
+            wrapToolHandler('omada_list_devices', async ({ site, query, view, detail }) => {
                 const resolved = await client.resolveSite(site);
-                const devices = await client.listDevices(resolved, query, detail ?? 'summary');
+                const selectedView = view ?? 'adopted';
+                const devices =
+                    selectedView === 'pending'
+                        ? await client.listPendingDevices(resolved, query, detail ?? 'summary')
+                        : await client.listDevices(resolved, query, detail ?? 'summary');
                 return toToolResult({
                     site: resolved,
+                    view: selectedView,
                     devices,
                 });
             })
@@ -689,6 +701,8 @@ export function registerAllTools(
             })
         );
     }
+
+    registerWriteTools(server, client, shouldRegister);
 }
 
 async function safeController(client: OmadaClient): Promise<Record<string, unknown>> {

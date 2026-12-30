@@ -6,7 +6,7 @@ import { isToolRegistered, SERVER_INSTRUCTIONS, TOOL_CATALOG } from '../../src/t
 import { registerAllTools } from '../../src/tools/index.js';
 import { HOME_TOOLSET_DOMAINS, parseToolsetSelection, parseToolsets, resolveToolsetMaxTier, TOOLSET_DOMAINS } from '../../src/tools/toolsets.js';
 
-function registeredNames(toolsets?: readonly (typeof TOOLSET_DOMAINS)[number][], maxTier: 1 | 2 | 3 = 2, enableWrites = false): string[] {
+function registeredNames(toolsets?: readonly (typeof TOOLSET_DOMAINS)[number][], maxTier: 1 | 2 | 3 | 4 = 2, enableWrites = false): string[] {
     const server = createServer();
     registerAllTools(server, {} as OmadaClient, toolsets, maxTier, enableWrites);
     return Object.keys((server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools).sort();
@@ -41,19 +41,27 @@ describe('OMADA_TOOLSETS', () => {
         expect(registeredNames(['wifi', 'wan'])).toEqual(['omada_rf', 'omada_wan', 'omada_wan_speed_test', 'omada_wifi']);
         expect(registeredNames(['sites'])).toEqual(['omada_fleet', 'omada_get_site', 'omada_list_sites', 'omada_overview']);
         expect(registeredNames(['health', 'reports'])).toEqual(['omada_health', 'omada_incidents', 'omada_reports']);
-        expect(registeredNames()).toHaveLength(TOOL_CATALOG.length);
+        expect(registeredNames()).toEqual(
+            TOOL_CATALOG.filter((item) => item.tier === 1 || item.tier === 2)
+                .map((item) => item.name)
+                .sort()
+        );
         expect(registeredNames([...HOME_TOOLSET_DOMAINS], 1)).toEqual(
             TOOL_CATALOG.filter((item) => item.tier === 1)
                 .map((item) => item.name)
                 .sort()
         );
-        expect(registeredNames(undefined, 3, true)).toEqual(registeredNames());
-        expect(registeredNames([...HOME_TOOLSET_DOMAINS], 1, true)).toEqual(registeredNames([...HOME_TOOLSET_DOMAINS], 1));
+        expect(registeredNames(undefined, 4, true)).toEqual(TOOL_CATALOG.map((item) => item.name).sort());
+        expect(registeredNames([...HOME_TOOLSET_DOMAINS], 1, true)).toEqual(
+            TOOL_CATALOG.filter((item) => item.tier === 1 || ((item.tier === 3 || item.tier === 4) && HOME_TOOLSET_DOMAINS.includes(item.toolset)))
+                .map((item) => item.name)
+                .sort()
+        );
     });
 
     it('keeps writes gated and still respects domain filters when writes are enabled', () => {
         expect(resolveToolsetMaxTier(2, false)).toBe(2);
-        expect(resolveToolsetMaxTier(2, true)).toBe(3);
+        expect(resolveToolsetMaxTier(2, true)).toBe(4);
         expect(resolveToolsetMaxTier(1, true)).toBe(1);
 
         const writeTool = {

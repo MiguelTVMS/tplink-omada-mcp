@@ -51,34 +51,47 @@ docker run --rm -p 3000:3000 \
 
 ## Tools
 
-The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` keeps the Tier 1 set. `all` and `enterprise` also register the Tier 2 tools. Tier 3 write tools stay omitted until `OMADA_ENABLE_WRITES=true`. When writes are enabled, a write tool registers only if its domain is already enabled, including home-domain writes with `OMADA_TOOLSETS=home`. Write tools take `confirm` default `false` for a dry-run. No Tier 3 write tools ship in the current image. Live write tests run only against the isolated Docker harness, never against a home controller:
+The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` keeps the Tier 1 set, including the pending-device view on `omada_list_devices`. `all` and `enterprise` also register the Tier 2 tools. Tier 3 and Tier 4 write tools stay omitted until `OMADA_ENABLE_WRITES=true`. When writes are enabled, a write tool registers only if its domain is already enabled, including home-domain writes with `OMADA_TOOLSETS=home`. Write tools take `confirm` default `false` for a dry-run. Live write tests run only against the isolated Docker harness, never against a home controller:
 
-| Tool                    | Purpose                                                     |
-| ----------------------- | ----------------------------------------------------------- |
-| `omada_list_sites`      | List sites, including MSP site discovery                    |
-| `omada_get_site`        | Site detail by name or ID                                   |
-| `omada_overview`        | Controller version, sites, device/client health, WAN status |
-| `omada_list_devices`    | List EAPs, switches, and gateways                           |
-| `omada_get_device`      | Device detail by name, IP, or MAC                           |
-| `omada_find_clients`    | Search clients by name, IP, MAC, SSID, or signal            |
-| `omada_get_client`      | Client detail and recent connections                        |
-| `omada_wifi`            | SSIDs, WLAN groups, bands, security, channels               |
-| `omada_network`         | LANs, VLANs, DHCP reservations, DNS rules                   |
-| `omada_wan`             | WAN links, ISP load, speed tests, port forwards             |
-| `omada_events`          | Recent alerts and events                                    |
-| `omada_troubleshoot`    | Read-only diagnosis for one device or client                |
-| `omada_fleet`           | Multi-site inventory and MSP customers                      |
-| `omada_switch_ports`    | Switch ports, PoE, and counters                             |
-| `omada_security_policy` | Firewall, ACL, attack defense, and IDS/IPS                  |
-| `omada_vpn`             | IPSec and OpenVPN status                                    |
-| `omada_rf`              | RF, roaming, channels, and interference                     |
-| `omada_firmware`        | Firmware inventory, tasks, and logs                         |
-| `omada_audit`           | Site or global audit logs                                   |
-| `omada_msp`             | MSP customers                                               |
-| `omada_wan_speed_test`  | Start a WAN speed test; read results with `omada_wan`       |
-| `omada_health`          | Site, Wi-Fi, device, and client health over time            |
-| `omada_incidents`       | Read-only health incidents, overview, and ranking cards     |
-| `omada_reports`         | Report tabs and card data                                   |
+| Tool                            | Purpose                                                     |
+| ------------------------------- | ----------------------------------------------------------- |
+| `omada_list_sites`              | List sites, including MSP site discovery                    |
+| `omada_get_site`                | Site detail by name or ID                                   |
+| `omada_overview`                | Controller version, sites, device/client health, WAN status |
+| `omada_list_devices`            | List EAPs, switches, and gateways, or pending devices       |
+| `omada_get_device`              | Device detail by name, IP, or MAC                           |
+| `omada_find_clients`            | Search clients by name, IP, MAC, SSID, or signal            |
+| `omada_get_client`              | Client detail and recent connections                        |
+| `omada_wifi`                    | SSIDs, WLAN groups, bands, security, channels               |
+| `omada_network`                 | LANs, VLANs, DHCP reservations, DNS rules                   |
+| `omada_wan`                     | WAN links, ISP load, speed tests, port forwards             |
+| `omada_events`                  | Recent alerts and events                                    |
+| `omada_troubleshoot`            | Read-only diagnosis for one device or client                |
+| `omada_fleet`                   | Multi-site inventory and MSP customers                      |
+| `omada_switch_ports`            | Switch ports, PoE, and counters                             |
+| `omada_security_policy`         | Firewall, ACL, attack defense, and IDS/IPS                  |
+| `omada_vpn`                     | IPSec and OpenVPN status                                    |
+| `omada_rf`                      | RF, roaming, channels, and interference                     |
+| `omada_firmware`                | Firmware inventory, tasks, and logs                         |
+| `omada_audit`                   | Site or global audit logs                                   |
+| `omada_msp`                     | MSP customers                                               |
+| `omada_wan_speed_test`          | Start a WAN speed test; read results with `omada_wan`       |
+| `omada_health`                  | Site, Wi-Fi, device, and client health over time            |
+| `omada_incidents`               | Read-only health incidents, overview, and ranking cards     |
+| `omada_reports`                 | Report tabs and card data                                   |
+| `omada_create_site`             | Create a site                                               |
+| `omada_update_site`             | Update a site                                               |
+| `omada_reboot_device`           | Reboot one adopted device                                   |
+| `omada_adopt_device`            | Adopt one pending device                                    |
+| `omada_block_client`            | Block one client                                            |
+| `omada_update_ssid`             | Update SSID name, broadcast, guest, or password             |
+| `omada_create_lan`              | Create a LAN or VLAN                                        |
+| `omada_create_port_forward`     | Create a port forwarding rule                               |
+| `omada_unblock_client`          | Unblock one client                                          |
+| `omada_create_dhcp_reservation` | Create a DHCP reservation                                   |
+| `omada_delete_dhcp_reservation` | Delete a DHCP reservation                                   |
+| `omada_delete_lan`              | Delete a LAN. Refuses the default LAN                       |
+| `omada_delete_port_forward`     | Delete a port forwarding rule                               |
 
 See the capability map and known controller behaviors in the GitHub repository:
 
@@ -104,7 +117,7 @@ Common optional values:
 | `OMADA_CA_CERT_PATH`                   | —                     | Path to a mounted custom CA PEM                                                                                                                                                            |
 | `OMADA_TIMEOUT`                        | `30000`               | Request timeout in milliseconds                                                                                                                                                            |
 | `OMADA_TOOLSETS`                       | `all`                 | `all`, `enterprise`, `home`, or a comma-separated list of `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports` |
-| `OMADA_ENABLE_WRITES`                  | `false`               | Set `true` to register Tier 3 write tools for enabled domains. Default installs stay on the current Tier 1 and Tier 2 surface                                                              |
+| `OMADA_ENABLE_WRITES`                  | `false`               | Set `true` to register Tier 3 and Tier 4 write tools for enabled domains. Default installs stay on the current Tier 1 and Tier 2 surface plus the pending-device read                      |
 | `MCP_HTTP_PORT`                        | `3000`                | Listen port                                                                                                                                                                                |
 | `MCP_HTTP_HOST` / `MCP_HTTP_BIND_ADDR` | `0.0.0.0`             | Image bind address                                                                                                                                                                         |
 | `MCP_HTTP_PATH`                        | `/mcp`                | Streamable HTTP endpoint                                                                                                                                                                   |

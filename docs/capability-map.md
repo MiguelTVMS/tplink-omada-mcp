@@ -4,7 +4,7 @@ Paired ASCII trees for the Omada MCP surface. Section 1 (`omada-mcp/`) is the ac
 
 Keep this file in sync whenever a tool, capability, or Omada endpoint is added, changed, or removed. The Vitest drift check in `tests/capability-map.test.ts` fails CI if the trees and the live tool catalog diverge.
 
-Legend: `[read]` / `[write]` / `[action]` access mode, `[tier-1]` / `[tier-2]` / `[tier-3]` rollout tier, `[6.3+]` / `[6.4+]` / `[6.5+]` minimum controller version, `✅` implemented, `⏳` planned.
+Legend: `[read]` / `[write]` / `[action]` access mode, `[tier-1]` / `[tier-2]` / `[tier-3]` / `[tier-4]` rollout tier, `[6.3+]` / `[6.4+]` / `[6.5+]` minimum controller version, `✅` implemented, `⏳` planned.
 
 ## Section 1 — Access Tree (`omada-mcp/`)
 
@@ -16,8 +16,8 @@ omada-mcp/
 │   ├── sites/controller-status         [read]  [tier-1] [6.3+] ✅
 │   ├── sites/overview                  [read]  [tier-1] [6.3+] ✅
 │   ├── sites/fleet                     [read]  [tier-2] [6.5+] ✅
-│   ├── sites/create                    [write] [tier-3] [6.3+] ⏳
-│   └── sites/update                    [write] [tier-3] [6.3+] ⏳
+│   ├── sites/create                    [write] [tier-3] [6.3+] ✅
+│   └── sites/update                    [write] [tier-3] [6.3+] ✅
 ├── devices/
 │   ├── devices/list                    [read]  [tier-1] [6.3+] ✅
 │   ├── devices/ap                      [read]  [tier-1] [6.3+] ✅
@@ -28,34 +28,40 @@ omada-mcp/
 │   ├── devices/timeline                [read]  [tier-1] [6.3+] ✅
 │   ├── devices/switch-ports            [read]  [tier-2] [6.5+] ✅
 │   ├── devices/firmware                [read]  [tier-2] [6.5+] ✅
-│   ├── devices/reboot                  [write] [tier-3] [6.3+] ⏳
-│   └── devices/adopt                   [write] [tier-3] [6.3+] ⏳
+│   ├── devices/pending                 [read]  [tier-4] [6.3+] ✅
+│   ├── devices/reboot                  [write] [tier-3] [6.3+] ✅
+│   └── devices/adopt                   [write] [tier-3] [6.3+] ✅
 ├── clients/
 │   ├── clients/list                    [read]  [tier-1] [6.3+] ✅
 │   ├── clients/get                     [read]  [tier-1] [6.3+] ✅
 │   ├── clients/history                 [read]  [tier-1] [6.3+] ✅
 │   ├── clients/connections             [read]  [tier-1] [6.3+] ✅
 │   ├── clients/timeline                [read]  [tier-1] [6.3+] ✅
-│   └── clients/block                   [write] [tier-3] [6.3+] ⏳
+│   ├── clients/block                   [write] [tier-3] [6.3+] ✅
+│   └── clients/unblock                 [write] [tier-4] [6.3+] ✅
 ├── wifi/
 │   ├── wifi/wlans                      [read]  [tier-1] [6.3+] ✅
 │   ├── wifi/ssids                      [read]  [tier-1] [6.3+] ✅
 │   ├── wifi/summary                    [read]  [tier-1] [6.3+] ✅
 │   ├── wifi/channels                   [read]  [tier-1] [6.3+] ✅
 │   ├── wifi/rf                         [read]  [tier-2] [6.5+] ✅
-│   └── wifi/ssid-update                [write] [tier-3] [6.3+] ⏳
+│   └── wifi/ssid-update                [write] [tier-3] [6.3+] ✅
 ├── network/
 │   ├── network/lans                    [read]  [tier-1] [6.3+] ✅
 │   ├── network/dhcp                    [read]  [tier-1] [6.3+] ✅
 │   ├── network/dns                     [read]  [tier-1] [6.3+] ✅
-│   └── network/lan-create              [write] [tier-3] [6.3+] ⏳
+│   ├── network/lan-create              [write] [tier-3] [6.3+] ✅
+│   ├── network/dhcp-reservation-create [write] [tier-4] [6.3+] ✅
+│   ├── network/dhcp-reservation-delete [write] [tier-4] [6.3+] ✅
+│   └── network/lan-delete              [write] [tier-4] [6.3+] ✅
 ├── wan/
 │   ├── wan/status                      [read]  [tier-1] [6.3+] ✅
 │   ├── wan/speed-test                  [read]  [tier-1] [6.3+] ✅
 │   ├── wan/isp-load                    [read]  [tier-1] [6.3+] ✅
 │   ├── wan/port-forwards               [read]  [tier-1] [6.3+] ✅
 │   ├── wan/speed-test-start            [action] [tier-2] [6.3+] ✅
-│   └── wan/port-forward-create         [write] [tier-3] [6.3+] ⏳
+│   ├── wan/port-forward-create         [write] [tier-3] [6.3+] ✅
+│   └── wan/port-forward-delete         [write] [tier-4] [6.3+] ✅
 ├── events/
 │   ├── events/alerts                   [read]  [tier-1] [6.3+] ✅
 │   ├── events/logs                     [read]  [tier-1] [6.3+] ✅
@@ -85,6 +91,8 @@ omada-mcp/
 ```
 
 `sites/list` already covers MSP site listing (`GET /openapi/v1/msp/{mspId}/sites`). The planned `msp/sites` leaf is reserved for later MSP administration capabilities and is not a second site-list tool.
+
+Write tools stay omitted from `tools/list` until `OMADA_ENABLE_WRITES=true`. `confirm` defaults to false and is a dry-run. `devices/pending` is a read on `omada_list_devices` and registers on `home` without the write flag. `omada_delete_lan` refuses the default LAN. Site delete, SSID create/delete, LAN and port-forward modify, firmware start, topology, `msp/sites`, and the three rate-limit writes stay out of this release.
 
 `wan/speed-test-start` starts a gateway WAN speed test. It uses the 6.3 path `POST .../gateways/{gatewayMac}/speedTest` and falls back to the 6.5 path `POST .../gateways/{gatewayMac}/speed-test`. WAN port UUIDs come from `GET .../gateways/{gatewayMac}/internet`, then site `GET .../internet` when the gateway read fails or returns no ports. The latest result is read with `GET .../speedTestResult`, then `GET .../speed-test-result`. Status `4` is treated as still running. When the live result is empty after the test finishes, history is read with `POST .../speedTestResult/dateList`, then `POST .../speed-test-result/date-list`. It does not change controller configuration. The existing `wan/speed-test` leaf remains the read of the latest result. `omada_wan` and `omada_overview` use the same result-path order.
 
@@ -119,8 +127,10 @@ tools/
 │   └── wan/port-forwards
 │       └── GET /openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings
 ├── omada_list_devices
-│   └── devices/list
-│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   └── devices/pending
+│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/grid/devices/pending
 ├── omada_get_device
 │   ├── devices/list
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
@@ -352,13 +362,90 @@ tools/
 │       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/anomaly/incidents/ranking-cards
 │       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/health/incident/{mac}
 │       └── GET /openapi/v1/{omadacId}/sites/{siteId}/incident/{mac}
-└── omada_reports
-    ├── reports/tabs
-    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/all-tabs
-    │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/allTabs
-    │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/report/{tabId}
-    └── reports/cards
-        └── POST /openapi/v1/{omadacId}/sites/{siteId}/report/cards
+├── omada_reports
+│   ├── reports/tabs
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/all-tabs
+│   │   ├── GET /openapi/v1/{omadacId}/sites/{siteId}/report/allTabs
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/report/{tabId}
+│   └── reports/cards
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/report/cards
+├── omada_create_site
+│   ├── sites/list
+│   │   └── GET /openapi/v1/{omadacId}/sites
+│   ├── sites/get
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}
+│   └── sites/create
+│       ├── GET /openapi/v1/{omadacId}/scenarios
+│       └── POST /openapi/v1/{omadacId}/sites
+├── omada_update_site
+│   ├── sites/get
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}
+│   └── sites/update
+│       ├── GET /openapi/v1/{omadacId}/scenarios
+│       └── PUT /openapi/v1/{omadacId}/sites/{siteId}
+├── omada_reboot_device
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   └── devices/reboot
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/reboot
+├── omada_adopt_device
+│   ├── devices/pending
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/grid/devices/pending
+│   └── devices/adopt
+│       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/start-adopt
+│       └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/adopt-result
+├── omada_block_client
+│   ├── clients/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients
+│   └── clients/block
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/block
+├── omada_update_ssid
+│   ├── wifi/ssids
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/wireless-network/wlans/{wlanId}/ssids
+│   └── wifi/ssid-update
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/wireless-network/ssids/{ssidId}
+│       └── PATCH /openapi/v1/{omadacId}/sites/{siteId}/wireless-network/ssids/{ssidId}/basic-config
+├── omada_create_lan
+│   ├── devices/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/devices
+│   ├── network/lans
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/lan-networks
+│   └── network/lan-create
+│       ├── POST /openapi/v1/{omadacId}/sites/{siteId}/networks/check
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/networks/confirm
+├── omada_create_port_forward
+│   ├── wan/port-forwards
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings
+│   └── wan/port-forward-create
+│       ├── GET /openapi/v1/{omadacId}/sites/{siteId}/internet/basic-info
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings
+├── omada_unblock_client
+│   ├── clients/list
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients
+│   └── clients/unblock
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/unblock
+├── omada_create_dhcp_reservation
+│   ├── network/lans
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/lan-networks
+│   ├── network/dhcp
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp
+│   └── network/dhcp-reservation-create
+│       └── POST /openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp
+├── omada_delete_dhcp_reservation
+│   ├── network/dhcp
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp
+│   └── network/dhcp-reservation-delete
+│       └── DELETE /openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp/{mac}
+├── omada_delete_lan
+│   ├── network/lans
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/lan-networks
+│   └── network/lan-delete
+│       └── DELETE /openapi/v1/{omadacId}/sites/{siteId}/lan-networks/{networkId}
+└── omada_delete_port_forward
+    ├── wan/port-forwards
+    │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings
+    └── wan/port-forward-delete
+        └── DELETE /openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings/{portForwardingId}
 ```
 
 `omada_overview` and `omada_wan` also call `GET /openapi/v1/{omadacId}/sites/{siteId}/devices` while resolving gateways for WAN status. That inventory call is listed under `devices/list` for `omada_wan`.

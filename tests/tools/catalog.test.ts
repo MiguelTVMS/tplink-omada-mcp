@@ -9,6 +9,8 @@ describe('tool catalog', () => {
         expect([...domains].sort()).toEqual([...TOOLSET_DOMAINS].sort());
         expect(getToolCatalogEntry('omada_wifi').toolset).toBe('wifi');
         expect(() => getToolCatalogEntry('missing')).toThrow(/Unknown tool catalog entry/);
-        expect(TOOL_CATALOG.every((item) => item.tier === 1 || item.tier === 2)).toBe(true);
+        expect(TOOL_CATALOG.every((item) => item.tier === 1 || item.tier === 2 || item.tier === 3 || item.tier === 4)).toBe(true);
+        expect(TOOL_CATALOG.some((item) => item.tier === 3)).toBe(true);
+        expect(TOOL_CATALOG.some((item) => item.tier === 4)).toBe(true);
     });
 });
