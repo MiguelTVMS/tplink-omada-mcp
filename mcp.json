@@ -14,7 +14,8 @@
                 "OMADA_STRICT_SSL": "${OMADA_STRICT_SSL}",
                 "OMADA_CA_CERT_PATH": "${OMADA_CA_CERT_PATH}",
                 "OMADA_TIMEOUT": "${OMADA_TIMEOUT}",
-                "OMADA_TOOLSETS": "${OMADA_TOOLSETS}"
+                "OMADA_TOOLSETS": "${OMADA_TOOLSETS}",
+                "OMADA_ENABLE_WRITES": "${OMADA_ENABLE_WRITES}"
             }
         }
     }

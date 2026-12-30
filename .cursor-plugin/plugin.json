@@ -73,6 +73,13 @@
                 "title": "Toolsets",
                 "description": "Optional toolset filter or preset: all, enterprise, home, or a comma-separated list of domains.",
                 "default": "all"
+            },
+            "OMADA_ENABLE_WRITES": {
+                "type": "string",
+                "title": "Enable writes",
+                "description": "Register Tier 3 write tools for enabled domains. Leave false to keep the current Tier 1 and Tier 2 surface. No write tools ship until the first Tier 3 release.",
+                "enum": ["true", "false"],
+                "default": "false"
             }
         },
         "required": ["OMADA_BASE_URL", "OMADA_OMADAC_ID"]
