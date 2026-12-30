@@ -28,6 +28,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
         mode: config.useHttp ? 'http' : 'stdio',
         authMode: config.authMode,
         toolsets: config.toolsets,
+        enableWrites: config.enableWrites,
         nodeVersion: process.version,
     });
 
@@ -51,7 +52,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     }
 
     const client = new OmadaClient(toConnectionConfig(config));
-    await startStdioServer(client, config.toolsets, config.toolsetMaxTier);
+    await startStdioServer(client, config.toolsets, config.toolsetMaxTier, config.enableWrites);
 }
 
 export async function runCli(argv: string[] = process.argv.slice(2)): Promise<void> {

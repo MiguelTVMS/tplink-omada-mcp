@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { createServer, getServerInstructions, toToolError, toToolResult, wrapToolHandler } from '../../src/server/common.js';
+import {
+    confirmField,
+    createServer,
+    DESTRUCTIVE_WRITE_ANNOTATIONS,
+    getServerInstructions,
+    SPEED_TEST_ANNOTATIONS,
+    toToolError,
+    toToolResult,
+    WRITE_ANNOTATIONS,
+    wrapToolHandler,
+} from '../../src/server/common.js';
 import { SERVER_INSTRUCTIONS } from '../../src/tools/catalog.js';
 
 describe('server common', () => {
@@ -32,5 +42,13 @@ describe('server common', () => {
         const server = createServer();
         expect(server).toBeDefined();
         expect(getServerInstructions(server)).toBe(SERVER_INSTRUCTIONS);
+    });
+
+    it('exports write annotations and a confirm field that defaults to dry-run', () => {
+        expect(WRITE_ANNOTATIONS).toEqual({ readOnlyHint: false, destructiveHint: false, idempotentHint: false });
+        expect(DESTRUCTIVE_WRITE_ANNOTATIONS).toEqual({ readOnlyHint: false, destructiveHint: true, idempotentHint: false });
+        expect(SPEED_TEST_ANNOTATIONS.readOnlyHint).toBe(false);
+        expect(confirmField.parse(undefined)).toBe(false);
+        expect(confirmField.parse(true)).toBe(true);
     });
 });

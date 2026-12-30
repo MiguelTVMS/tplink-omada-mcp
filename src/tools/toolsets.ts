@@ -12,9 +12,11 @@ export const TOOLSET_PRESETS = {
 
 export type ToolsetPreset = keyof typeof TOOLSET_PRESETS;
 
+export type ToolsetMaxTier = 1 | 2 | 3;
+
 export interface ToolsetSelection {
     domains: ToolsetDomain[];
-    maxTier: 1 | 2;
+    maxTier: ToolsetMaxTier;
 }
 
 const VALID_TOOLSET_TOKENS = [...TOOLSET_DOMAINS, ...Object.keys(TOOLSET_PRESETS)] as const;
@@ -66,4 +68,11 @@ export function parseToolsetSelection(raw: string | undefined): ToolsetSelection
         domains: TOOLSET_DOMAINS.filter((domain) => enabled.has(domain)),
         maxTier: homeOnly ? 1 : 2,
     };
+}
+
+export function resolveToolsetMaxTier(maxTier: ToolsetMaxTier, enableWrites: boolean): ToolsetMaxTier {
+    if (enableWrites && maxTier === 2) {
+        return 3;
+    }
+    return maxTier;
 }

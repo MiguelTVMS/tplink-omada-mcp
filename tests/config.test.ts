@@ -172,6 +172,7 @@ describe('loadConfigFromEnv', () => {
             'reports',
         ]);
         expect(config.toolsetMaxTier).toBe(2);
+        expect(config.enableWrites).toBe(false);
         expect(config.httpHealthcheckPath).toBe('/health');
     });
 
@@ -224,5 +225,14 @@ describe('loadConfigFromEnv', () => {
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsets).toHaveLength(8);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home' }).toolsetMaxTier).toBe(1);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'enterprise' }).toolsets).toHaveLength(13);
+        expect(() => loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'yes' })).toThrow(/OMADA_ENABLE_WRITES/);
+    });
+
+    it('keeps writes disabled by default and raises maxTier only when writes are enabled', () => {
+        expect(loadConfigFromEnv(baseEnv).enableWrites).toBe(false);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'true' }).enableWrites).toBe(true);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'true' }).toolsetMaxTier).toBe(3);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home', OMADA_ENABLE_WRITES: 'true' }).toolsetMaxTier).toBe(1);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'false' }).enableWrites).toBe(false);
     });
 });

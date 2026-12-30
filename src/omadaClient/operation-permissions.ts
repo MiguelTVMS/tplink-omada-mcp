@@ -1,11 +1,12 @@
 export interface DocumentedOperationPermission {
-    method: 'GET' | 'POST';
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH';
     path: string;
     omada63: readonly string[];
+    omada64?: readonly string[];
     omada65: readonly string[];
 }
 
-/** Permissions copied from Omada Software Controller 6.3 and 6.5 operation descriptions. */
+/** Permissions copied from Omada Software Controller 6.3, 6.4, and 6.5 operation descriptions. */
 export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermission[] = [
     { method: 'GET', path: '/openapi/v1/{omadacId}/sites', omada63: [], omada65: ['Global Dashboard Page View Only'] },
     {
@@ -659,6 +660,97 @@ export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermi
         omada63: ['Site Network Report Manager View Only', 'Site Dashboard Manager View Only'],
         omada65: ['Site Insights-reports Page View Only', 'Site Dashboard Page View Only'],
     },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites',
+        omada63: ['Global Dashboard Manager Modify'],
+        omada64: ['Global Dashboard Page Modify'],
+        omada65: ['Global Dashboard Page Modify'],
+    },
+    {
+        method: 'PUT',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}',
+        omada63: ['Global Dashboard Manager Modify'],
+        omada64: ['Global Dashboard Page Modify'],
+        omada65: ['Global Dashboard Page Modify'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/scenarios',
+        omada63: [],
+        omada64: ['Site Network Config Page View Only'],
+        omada65: ['Site Network Config Page View Only'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/reboot',
+        omada63: ['Site Device Manager Modify'],
+        omada64: ['Site Devices Page Modify'],
+        omada65: ['Site Devices Page Modify', 'Site Reboot Device Access'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/start-adopt',
+        omada63: ['Site Adopt Device Manager Access'],
+        omada64: ['Site Adopt Device Page Access'],
+        omada65: ['Site Adopt Device Page Access'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/devices/{deviceMac}/adopt-result',
+        omada63: ['Site Adopt Device Manager Access'],
+        omada64: ['Site Adopt Device Page Access'],
+        omada65: ['Site Adopt Device Page Access'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/block',
+        omada63: ['Site Clients Manager Modify', 'Site Insight Manager Modify'],
+        omada64: ['Site Clients Page Modify', 'Site Insight Page Modify'],
+        omada65: ['Site Clients Page Modify', 'Site Insight Page Modify'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/wireless-network/ssids/{ssidId}',
+        omada63: ['Site Settings Manager View Only', 'Network Config Page View Only'],
+        omada64: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+        omada65: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+    },
+    {
+        method: 'PATCH',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/wireless-network/ssids/{ssidId}/basic-config',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/networks/check',
+        omada63: ['Site Settings Manager View Only', 'Network Config Page View Only'],
+        omada64: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+        omada65: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/networks/confirm',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/internet/basic-info',
+        omada63: ['Site Settings Manager View Only', 'Network Config Page View Only'],
+        omada64: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+        omada65: ['Site Network Config Page View Only', 'Network Config Page View Only'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify', 'Site Device Manager Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+    },
 ];
 
 const COMPILED_PERMISSIONS = DOCUMENTED_OPERATION_PERMISSIONS.map((entry) => ({
@@ -687,19 +779,31 @@ export function describeDocumentedPermission(method: string, path: string): stri
     if (!match) {
         return undefined;
     }
-    const omada63 = joinPermissions(match.omada63);
-    const omada65 = joinPermissions(match.omada65);
-    if (omada63 && omada65 && omada63 === omada65) {
-        return omada63;
+    const versions = [
+        { label: '6.3', text: joinPermissions(match.omada63) },
+        { label: '6.4', text: joinPermissions(match.omada64 ?? []) },
+        { label: '6.5', text: joinPermissions(match.omada65) },
+    ].filter((item): item is { label: string; text: string } => Boolean(item.text));
+
+    if (versions.length === 0) {
+        return undefined;
     }
-    const parts: string[] = [];
-    if (omada63) {
-        parts.push(`${omada63} (Omada 6.3)`);
+
+    const grouped = new Map<string, string[]>();
+    for (const version of versions) {
+        const labels = grouped.get(version.text) ?? [];
+        labels.push(version.label);
+        grouped.set(version.text, labels);
     }
-    if (omada65) {
-        parts.push(`${omada65} (Omada 6.5)`);
+
+    if (grouped.size === 1 && versions.length === 3) {
+        return versions[0]?.text;
     }
-    return parts.join(' or ');
+    if (grouped.size === 1 && match.omada64 === undefined && versions.length === 2) {
+        return versions[0]?.text;
+    }
+
+    return [...grouped.entries()].map(([text, labels]) => `${text} (Omada ${labels.join('/')})`).join(' or ');
 }
 
 function joinPermissions(permissions: readonly string[]): string | undefined {

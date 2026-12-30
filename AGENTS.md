@@ -2,7 +2,7 @@
 
 ## Repository Purpose
 
-This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads, health and report-screen reads, and the approved WAN speed-test start action.
+This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads, health and report-screen reads, and the approved WAN speed-test start action. Tier 3 write tools stay omitted from `tools/list` until `OMADA_ENABLE_WRITES=true`. The first Tier 3 release is planned as 1.2.0.
 
 This project is not affiliated with TP-Link.
 
@@ -29,7 +29,8 @@ Reference `.env.example`. Primary variables:
 - `OMADA_STRICT_SSL` (default: `true`)
 - `OMADA_CA_CERT_PATH` (optional) — custom CA for self-signed controllers; appended to Node `tls.rootCertificates`
 - `OMADA_TIMEOUT` (default: `30000`)
-- `OMADA_TOOLSETS` (optional) — comma-separated domains aligned with `docs/capability-map.md`: `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports`, plus presets `all` (default), `enterprise`, and `home` (Tier 1 only)
+- `OMADA_TOOLSETS` (optional) — comma-separated domains aligned with `docs/capability-map.md`: `sites`, `devices`, `clients`, `wifi`, `network`, `wan`, `events`, `troubleshoot`, `security`, `vpn`, `msp`, `health`, `reports`, plus presets `all` (default), `enterprise`, and `home` (Tier 1 only unless writes are enabled)
+- `OMADA_ENABLE_WRITES` (default: `false`) — when false, Tier 3 tools are omitted from `tools/list`. When true, a Tier 3 tool registers only if its domain is already enabled. `home` plus writes enabled may register home-domain writes. `omada_wan_speed_test` stays a Tier 2 action and does not require this flag
 
 ### MCP Server Configuration
 
@@ -57,6 +58,7 @@ Reference `.env.example`. Primary variables:
 - `src/omadaClient/` — HTTP, auth, request, and intent-level client methods
 - `src/server/` — stdio and authenticated Streamable HTTP
 - `src/tools/index.ts` — Tier 1 and Tier 2 intent tools
+- `src/tools/writes.ts` — confirm/dry-run helper and secret redaction for write tools
 - `src/tools/catalog.ts` — tool names, descriptions, capability paths, and MCP instructions
 - `src/tools/toolsets.ts` — `OMADA_TOOLSETS` parsing and presets
 - `docs/capability-map.md` — paired ASCII access tree and tool-to-API tree
@@ -120,7 +122,7 @@ If they are lost, run `npm run symlinks:fix`. Verify with `npm run symlinks:chec
 - Load env only in `src/env.ts` and `src/config.ts`. Do not read `process.env` elsewhere.
 - Do not use TypeScript `any`.
 - Use `src/utils/logger.ts`. Never log secrets, keys, tokens, or raw tool arguments at info level.
-- Every tool must provide `outputSchema` and `structuredContent`. Read-only tools set `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. `omada_wan_speed_test` is an action: `readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`.
-- Live Omada controller access is allowed only during development on the development machine. Never contact `omada.miguel.ms` or use those credentials from CI, GitHub Actions, scheduled jobs, or tests. The only approved live write is starting a WAN speed test; no other writes or configuration changes. Test write tools against the isolated Docker controller in `tests/integration/`.
+- Every tool must provide `outputSchema` and `structuredContent`. Read-only tools set `readOnlyHint: true`, `destructiveHint: false`, and `idempotentHint: true`. `omada_wan_speed_test` is an action: `readOnlyHint: false`, `destructiveHint: false`, and `idempotentHint: false`. Write tools use `WRITE_ANNOTATIONS` or `DESTRUCTIVE_WRITE_ANNOTATIONS` from `src/server/common.ts`. Every write tool takes `confirm` default `false`. `confirm: false` is a dry-run: resolve the target, build the request, redact secrets, and return the planned method, path, and body without sending the write. `confirm: true` sends the write. Passwords are tool arguments and must be redacted from results, logs, and dry-run bodies.
+- Live Omada controller access is allowed only during development on the development machine. Never contact `omada.miguel.ms` or use those credentials from CI, GitHub Actions, scheduled jobs, or tests. Approved live writes are the planned Tier 3 leaves (`sites/create`, `sites/update`, `devices/reboot`, `devices/adopt`, `clients/block`, `wifi/ssid-update`, `network/lan-create`, `wan/port-forward-create`) plus the existing WAN speed-test start. Live write tests stay on the isolated Docker controller in `tests/integration/`. Integration tests stay local-only and out of per-PR CI, `npm test`, and `npm run test:coverage`. Do not add an unblock tool. Keep the three rate-limit write tools deferred.
 - Streamable HTTP sessions must stay bounded: max session cap, idle TTL eviction, and cleanup on close.
 - Keep `README.md` and `README.Docker.md` aligned with the current env vars, tools, and HTTP-only container behavior.

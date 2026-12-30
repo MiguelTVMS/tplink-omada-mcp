@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
 
 import type { CliOptions } from './cli.js';
-import { parseToolsetSelection, type ToolsetDomain } from './tools/toolsets.js';
+import { parseToolsetSelection, resolveToolsetMaxTier, type ToolsetDomain, type ToolsetMaxTier } from './tools/toolsets.js';
 import { isValidBindAddress, isValidOrigin } from './utils/config-validations.js';
 
 function emptyToUndefined(value: unknown): unknown {
@@ -84,7 +84,8 @@ export interface EnvironmentConfig extends OmadaConnectionConfig {
     useHttp: boolean;
     requireHttp: boolean;
     toolsets: ToolsetDomain[];
-    toolsetMaxTier: 1 | 2;
+    toolsetMaxTier: ToolsetMaxTier;
+    enableWrites: boolean;
     httpPort: number;
     httpBindAddr: string;
     httpPath: string;
@@ -116,6 +117,7 @@ const envSchema = z
         transport: optionalEnvString('MCP_TRANSPORT'),
         requireHttp: booleanStringSchema(false),
         toolsets: optionalEnvString('OMADA_TOOLSETS'),
+        enableWrites: booleanStringSchema(false),
         httpPort: numericStringSchema,
         httpBindAddr: optionalEnvString('MCP_HTTP_BIND_ADDR'),
         httpHost: optionalEnvString('MCP_HTTP_HOST'),
@@ -228,6 +230,7 @@ const ENV_FIELD_NAMES: Record<string, string> = {
     transport: 'MCP_TRANSPORT',
     requireHttp: 'MCP_REQUIRE_HTTP',
     toolsets: 'OMADA_TOOLSETS',
+    enableWrites: 'OMADA_ENABLE_WRITES',
     httpPort: 'MCP_HTTP_PORT',
     httpBindAddr: 'MCP_HTTP_BIND_ADDR',
     httpHost: 'MCP_HTTP_HOST',
@@ -293,6 +296,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Par
         transport: cli.http ? 'http' : env.MCP_TRANSPORT,
         requireHttp: env.MCP_REQUIRE_HTTP,
         toolsets: cli.toolsets ?? env.OMADA_TOOLSETS,
+        enableWrites: env.OMADA_ENABLE_WRITES,
         httpPort: env.MCP_HTTP_PORT,
         httpBindAddr: env.MCP_HTTP_BIND_ADDR,
         httpHost: env.MCP_HTTP_HOST,
@@ -312,11 +316,11 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Par
     }
 
     let toolsets: ToolsetDomain[];
-    let toolsetMaxTier: 1 | 2;
+    let toolsetMaxTier: ToolsetMaxTier;
     try {
         const selection = parseToolsetSelection(parsed.data.toolsets);
         toolsets = selection.domains;
-        toolsetMaxTier = selection.maxTier;
+        toolsetMaxTier = resolveToolsetMaxTier(selection.maxTier, parsed.data.enableWrites);
     } catch (error) {
         throw new Error(`Invalid environment configuration:\n${error instanceof Error ? error.message : String(error)}`);
     }
@@ -348,6 +352,7 @@ export function loadConfigFromEnv(env: NodeJS.ProcessEnv = process.env, cli: Par
         requireHttp: parsed.data.requireHttp,
         toolsets,
         toolsetMaxTier,
+        enableWrites: parsed.data.enableWrites,
         httpPort: parsed.data.httpPort ?? 3000,
         httpBindAddr: parsed.data.httpBindAddr ?? parsed.data.httpHost ?? '127.0.0.1',
         httpPath: parsed.data.httpPath ?? '/mcp',

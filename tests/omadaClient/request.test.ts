@@ -144,6 +144,68 @@ describe('RequestHandler', () => {
         expect(requests[0]?.init.body).toBe(JSON.stringify({ portUuidList: ['wan-1'], virtualWanIdList: [] }));
     });
 
+    it('puts and patches a JSON body with the same auth and api-version headers', async () => {
+        const { client, requests } = createMockHttp(() => jsonResponse(omadaOk({})));
+        const request = new RequestHandler(client, new AuthManager(client, config), config);
+        await expect(request.put(request.buildOrgPath('/sites/s1'), { body: { name: 'Home', region: 'PT' }, apiVersion: 'v1' })).resolves.toEqual(
+            omadaOk({})
+        );
+        await expect(
+            request.patch(request.buildOrgPath('/sites/s1/wireless-network/ssids/ssid-1/basic-config'), {
+                body: { name: 'MCP-Integration', broadcast: true },
+            })
+        ).resolves.toEqual(omadaOk({}));
+        expect(requests[0]?.init.method).toBe('PUT');
+        expect(requests[0]?.init.headers).toMatchObject({
+            Authorization: 'Bearer AK-abc',
+            'Content-Type': 'application/json',
+            'api-version': 'v1',
+        });
+        expect(requests[0]?.init.body).toBe(JSON.stringify({ name: 'Home', region: 'PT' }));
+        expect(requests[1]?.init.method).toBe('PATCH');
+        expect(requests[1]?.init.body).toBe(JSON.stringify({ name: 'MCP-Integration', broadcast: true }));
+    });
+
+    it('retries PUT and PATCH after rate-limit and client-credentials auth errors', async () => {
+        vi.useFakeTimers();
+        let putCalls = 0;
+        const rateLimited = createMockHttp(() => {
+            putCalls += 1;
+            if (putCalls === 1) {
+                return jsonResponse({ errorCode: -7132, msg: 'too many requests' });
+            }
+            return jsonResponse(omadaOk({ updated: true }));
+        });
+        const putRequest = new RequestHandler(rateLimited.client, new AuthManager(rateLimited.client, config), config);
+        const pending = putRequest.put(putRequest.buildOrgPath('/sites/s1'), { body: { name: 'Home' } });
+        await vi.runAllTimersAsync();
+        await expect(pending).resolves.toEqual(omadaOk({ updated: true }));
+        vi.useRealTimers();
+
+        let patchCalls = 0;
+        const oauth: OmadaConnectionConfig = {
+            ...config,
+            authMode: 'client-credentials',
+            apiKey: undefined,
+            clientId: 'id',
+            clientSecret: 'secret',
+        };
+        const authRetry = createMockHttp((url) => {
+            if (url.includes('/openapi/authorize/token')) {
+                return jsonResponse(omadaOk({ accessToken: 'AT-1', tokenType: 'bearer', expiresIn: 7200, refreshToken: 'RT' }));
+            }
+            patchCalls += 1;
+            if (patchCalls === 1) {
+                return jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 401);
+            }
+            return jsonResponse(omadaOk({ patched: true }));
+        });
+        const patchRequest = new RequestHandler(authRetry.client, new AuthManager(authRetry.client, oauth), oauth);
+        await expect(
+            patchRequest.patch(patchRequest.buildOrgPath('/sites/s1/wireless-network/ssids/ssid-1/basic-config'), { body: {} })
+        ).resolves.toEqual(omadaOk({ patched: true }));
+    });
+
     it('adds a 6.4+ hint when an API key receives -44112', async () => {
         const { client } = createMockHttp(() => jsonResponse({ errorCode: -44112, msg: 'The access token has expired' }, 200));
         const request = new RequestHandler(client, new AuthManager(client, config), config);

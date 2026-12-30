@@ -4,8 +4,8 @@ import { z } from 'zod';
 import type { OmadaClient } from '../omadaClient/index.js';
 import { detailField, READ_ONLY_ANNOTATIONS, SPEED_TEST_ANNOTATIONS, siteField, toToolResult, wrapToolHandler } from '../server/common.js';
 
-import { getToolCatalogEntry } from './catalog.js';
-import { TOOLSET_DOMAINS, type ToolsetDomain } from './toolsets.js';
+import { getToolCatalogEntry, isToolRegistered } from './catalog.js';
+import { TOOLSET_DOMAINS, type ToolsetDomain, type ToolsetMaxTier } from './toolsets.js';
 
 const warningSchema = z.object({
     source: z.string(),
@@ -26,12 +26,12 @@ export function registerAllTools(
     server: McpServer,
     client: OmadaClient,
     enabledToolsets: readonly ToolsetDomain[] = TOOLSET_DOMAINS,
-    maxTier: 1 | 2 = 2
+    maxTier: ToolsetMaxTier = 2,
+    enableWrites = false
 ): void {
     const enabled = new Set(enabledToolsets);
     const shouldRegister = (name: string): boolean => {
-        const entry = getToolCatalogEntry(name);
-        return enabled.has(entry.toolset) && entry.tier <= maxTier;
+        return isToolRegistered(getToolCatalogEntry(name), { domains: enabled, maxTier, enableWrites });
     };
 
     if (shouldRegister('omada_list_sites')) {

@@ -64,6 +64,16 @@ describe('permission refusals', () => {
         expect(describeDocumentedPermission('POST', '/openapi/v1/omada-1/sites/s1/gateways/AA/speed-test')).toBe(
             'Site Dashboard Page Modify (Omada 6.5)'
         );
+        expect(lookupDocumentedPermission('PUT', '/openapi/v1/omada-1/sites/s1')?.path).toBe('/openapi/v1/{omadacId}/sites/{siteId}');
+        expect(describeDocumentedPermission('PUT', '/openapi/v1/omada-1/sites/s1')).toBe(
+            'Global Dashboard Manager Modify (Omada 6.3) or Global Dashboard Page Modify (Omada 6.4/6.5)'
+        );
+        expect(describeDocumentedPermission('PATCH', '/openapi/v1/omada-1/sites/s1/wireless-network/ssids/ssid-1/basic-config')).toBe(
+            'Site Settings Manager Modify or Network Config Page Modify (Omada 6.3) or Site Network Config Page Modify or Network Config Page Modify (Omada 6.4/6.5)'
+        );
+        expect(describeDocumentedPermission('POST', '/openapi/v1/omada-1/sites')).toContain('Global Dashboard Page Modify (Omada 6.4/6.5)');
+        expect(describeDocumentedPermission('POST', '/openapi/v1/omada-1/sites/s1/devices/AA/reboot')).toContain('Site Reboot Device Access');
+        expect(describeDocumentedPermission('GET', '/openapi/v1/omada-1/scenarios')).toBe('Site Network Config Page View Only (Omada 6.4/6.5)');
     });
 
     it('rewrites a permission refusal on the request path and leaves a missing endpoint alone', async () => {
@@ -91,6 +101,16 @@ describe('permission refusals', () => {
         const httpDenied = createMockHttp(() => jsonResponse({ msg: PERMISSION_MSG }, 403));
         const httpRequest = new RequestHandler(httpDenied.client, new AuthManager(httpDenied.client, config), config);
         await expect(httpRequest.post(START_PATH, { body: {} })).rejects.toThrow(/lack of permission/);
+
+        const putDenied = createMockHttp(() => jsonResponse({ errorCode: -1, msg: PERMISSION_MSG }));
+        const putRequest = new RequestHandler(putDenied.client, new AuthManager(putDenied.client, config), config);
+        const putPayload = await runWithToolName('omada_update_site', () =>
+            putRequest.put<{ errorCode: number; msg?: string }>(putRequest.buildOrgPath('/sites/s1'), { body: { region: 'PT' } })
+        );
+        expect(putPayload.msg).toContain('denied omada_update_site');
+        expect(putPayload.msg).toContain('PUT /openapi/v1/omada-1/sites/s1');
+        expect(putPayload.msg).toContain('Global Dashboard Page Modify (Omada 6.4/6.5)');
+        expect(putPayload.msg).toContain(PERMISSION_MSG);
     });
 
     it('does not hide a speed-test permission refusal behind the fallback 404', async () => {
