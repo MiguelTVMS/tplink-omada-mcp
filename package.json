@@ -1,6 +1,6 @@
 {
     "name": "tplink-omada-mcp",
-    "version": "1.1.1",
+    "version": "1.2.0",
     "description": "Unofficial open-source MCP server for TP-Link Omada Controller. Read sites, devices, clients, Wi-Fi, WAN, and events from Claude Code, Codex, Cursor, and Grok Bot.",
     "type": "module",
     "mcpName": "io.github.MiguelTVMS/tplink-omada-mcp",
