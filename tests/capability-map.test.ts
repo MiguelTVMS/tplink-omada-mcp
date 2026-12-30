@@ -90,4 +90,33 @@ describe('capability map drift check', () => {
             expect(referenced.has(leaf.path), `${leaf.path} is implemented but unused by tools/`).toBe(true);
         }
     });
+
+    it('keeps planned Tier 3 write leaves planned until a tool is registered', () => {
+        const plannedWrites = [
+            'sites/create',
+            'sites/update',
+            'devices/reboot',
+            'devices/adopt',
+            'clients/block',
+            'wifi/ssid-update',
+            'network/lan-create',
+            'wan/port-forward-create',
+        ];
+        for (const path of plannedWrites) {
+            const leaf = accessLeaves.find((item) => item.path === path);
+            expect(leaf, `${path} is missing from the access tree`).toBeDefined();
+            expect(leaf?.implemented, `${path} must stay planned in this foundation`).toBe(false);
+            expect(capabilityMap).toMatch(new RegExp(`${path.replace('/', '\\/')}\\s+\\[write\\]\\s+\\[tier-3\\].*⏳`));
+        }
+        expect(
+            liveTools.some(
+                (name) =>
+                    name.includes('create_') ||
+                    name.includes('update_') ||
+                    name.includes('reboot') ||
+                    name.includes('adopt') ||
+                    name.includes('block')
+            )
+        ).toBe(false);
+    });
 });

@@ -1,14 +1,36 @@
-import type { ToolsetDomain } from './toolsets.js';
+import type { ToolsetDomain, ToolsetMaxTier } from './toolsets.js';
+
+export type ToolTier = 1 | 2 | 3;
 
 export const SERVER_INSTRUCTIONS =
-    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test, health, incidents, reports. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, site and device health, incidents, report tabs, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports. Presets: all (default), enterprise, and home (Tier 1 only).';
+    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test, health, incidents, reports. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, site and device health, incidents, report tabs, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports. Presets: all (default), enterprise, and home (Tier 1 only). Tier 3 write tools stay omitted from tools/list until OMADA_ENABLE_WRITES=true. confirm defaults to false and means dry-run; confirm true sends the write. Passwords are tool arguments and must stay redacted.';
 
 export interface ToolCatalogEntry {
     name: string;
     toolset: ToolsetDomain;
     description: string;
     capabilities: readonly string[];
-    tier: 1 | 2;
+    tier: ToolTier;
+}
+
+export interface ToolRegistrationFilter {
+    domains: ReadonlySet<ToolsetDomain> | readonly ToolsetDomain[];
+    maxTier: ToolsetMaxTier;
+    enableWrites: boolean;
+}
+
+export function isToolRegistered(entry: ToolCatalogEntry, filter: ToolRegistrationFilter): boolean {
+    const enabled = new Set(filter.domains);
+    if (!enabled.has(entry.toolset)) {
+        return false;
+    }
+    if (entry.tier === 3) {
+        return filter.enableWrites;
+    }
+    if (entry.tier === 2) {
+        return filter.maxTier >= 2;
+    }
+    return entry.tier === 1;
 }
 
 export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
