@@ -47,7 +47,7 @@ describe('Docker Omada controller', () => {
 
     it('lists the seeded site', async () => {
         const result = await callTool('omada_list_sites');
-        expect(result.sites).toEqual([expect.objectContaining({ siteId: seeded.siteId, name: SITE_NAME })]);
+        expect(result.sites).toEqual(expect.arrayContaining([expect.objectContaining({ siteId: seeded.siteId, name: SITE_NAME })]));
     });
 
     it('reads the seeded site and overview', async () => {

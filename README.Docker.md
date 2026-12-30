@@ -87,7 +87,7 @@ The image registers these tools unless `OMADA_TOOLSETS` filters them. `home` kee
 | `omada_update_ssid`             | Update SSID name, broadcast, guest, or password             |
 | `omada_create_lan`              | Create a LAN or VLAN                                        |
 | `omada_create_port_forward`     | Create a port forwarding rule                               |
-| `omada_unblock_client`          | Unblock one client                                          |
+| `omada_unblock_client`          | Unblock one client by exact name or MAC                     |
 | `omada_create_dhcp_reservation` | Create a DHCP reservation                                   |
 | `omada_delete_dhcp_reservation` | Delete a DHCP reservation                                   |
 | `omada_delete_lan`              | Delete a LAN. Refuses the default LAN                       |

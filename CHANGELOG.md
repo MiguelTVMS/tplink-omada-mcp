@@ -10,6 +10,11 @@ All notable changes to this project are documented in this file.
 - Tier 4 tools: pending-device view on `omada_list_devices`, `omada_unblock_client`, `omada_create_dhcp_reservation`, `omada_delete_dhcp_reservation`, `omada_delete_lan`, and `omada_delete_port_forward`.
 - Request-layer `delete()` with the same auth, retry, permission, and coverage rules as the other methods.
 
+### Fixed
+
+- `omada_unblock_client` resolves blocked clients by exact name or MAC from the active and known-client lists, and does not fall through to a different online client.
+- Integration cleanup restores the seeded SSID by ID, or by either the original or throwaway name.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

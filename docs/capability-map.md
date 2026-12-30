@@ -37,6 +37,7 @@ omada-mcp/
 │   ├── clients/history                 [read]  [tier-1] [6.3+] ✅
 │   ├── clients/connections             [read]  [tier-1] [6.3+] ✅
 │   ├── clients/timeline                [read]  [tier-1] [6.3+] ✅
+│   ├── clients/known                   [read]  [tier-4] [6.3+] ✅
 │   ├── clients/block                   [write] [tier-3] [6.3+] ✅
 │   └── clients/unblock                 [write] [tier-4] [6.3+] ✅
 ├── wifi/
@@ -422,6 +423,8 @@ tools/
 ├── omada_unblock_client
 │   ├── clients/list
 │   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/clients
+│   ├── clients/known
+│   │   └── GET /openapi/v1/{omadacId}/sites/{siteId}/insight/clients
 │   └── clients/unblock
 │       └── POST /openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/unblock
 ├── omada_create_dhcp_reservation

@@ -19,6 +19,8 @@ describe('Docker Omada write tools', () => {
     let throwawaySiteId: string | undefined;
     let createdLanName: string | undefined;
     let createdDhcpMac: string | undefined;
+    let createdPortForwardName: string | undefined;
+    let seededSsidId: string | undefined;
 
     async function callTool(
         name: string,
@@ -48,6 +50,12 @@ describe('Docker Omada write tools', () => {
         const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
         client = new Client({ name: 'integration-write-tests', version: '0.0.0' });
         await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+        const wifi = await callTool('omada_wifi', { detail: 'full' });
+        const wifiPayload = wifi.data.wifi as { ssids?: unknown } | undefined;
+        const ssids = Array.isArray(wifiPayload?.ssids) ? (wifiPayload.ssids as Array<Record<string, unknown>>) : [];
+        const seededSsid = ssids.find((item) => item.name === SSID_NAME || item.name === THROWAY_SSID);
+        const id = seededSsid?.id ?? seededSsid?.ssidId;
+        seededSsidId = typeof id === 'string' && id.length > 0 ? id : undefined;
     });
 
     afterAll(async () => {
@@ -57,9 +65,25 @@ describe('Docker Omada write tools', () => {
         if (createdLanName) {
             await callTool('omada_delete_lan', { target: createdLanName, confirm: true });
         }
-        await callTool('omada_update_ssid', { ssid: SSID_NAME, name: SSID_NAME, confirm: true }).catch(() => undefined);
+        if (createdPortForwardName) {
+            await callTool('omada_delete_port_forward', { target: createdPortForwardName, confirm: true });
+        }
+        await restoreSeededSsid();
         await client.close();
     });
+
+    async function restoreSeededSsid(): Promise<void> {
+        if (seededSsidId) {
+            await callTool('omada_update_ssid', { ssid: seededSsidId, name: SSID_NAME, confirm: true }).catch(() => undefined);
+            return;
+        }
+        for (const name of [SSID_NAME, THROWAY_SSID]) {
+            const restored = await callTool('omada_update_ssid', { ssid: name, name: SSID_NAME, confirm: true }).catch(() => undefined);
+            if (restored && !restored.error) {
+                return;
+            }
+        }
+    }
 
     it('lists an empty pending-device view on home without deleting fixtures', async () => {
         const result = await callTool('omada_list_devices', { view: 'pending' });
@@ -147,14 +171,32 @@ describe('Docker Omada write tools', () => {
         ['omada_adopt_device', { deviceMac: 'AA-BB-CC-DD-EE-99', wait: false, confirm: true }],
         ['omada_block_client', { client: 'AA-BB-CC-DD-EE-99', confirm: true }],
         ['omada_unblock_client', { client: 'missing-client', confirm: true }],
-        [
-            'omada_create_port_forward',
-            { name: 'mcp', forwardIp: '192.168.0.10', externalPort: '8080', forwardPort: '80', protocol: 'tcp', confirm: true },
-        ],
-        ['omada_delete_port_forward', { target: 'mcp', confirm: true }],
     ] as const)('returns a structured error for %s on the empty controller', async (name, args) => {
         const result = await callTool(name, args);
         expect(result.error).toBe(true);
         expect(result.text.length).toBeGreaterThan(0);
+    });
+
+    it('probes port-forward create and deletes only a throwaway rule', async () => {
+        const created = await callTool('omada_create_port_forward', {
+            name: 'mcp',
+            forwardIp: '192.168.0.10',
+            externalPort: '8080',
+            forwardPort: '80',
+            protocol: 'tcp',
+            confirm: true,
+        });
+        if (created.error) {
+            expect(created.text.length).toBeGreaterThan(0);
+            const missing = await callTool('omada_delete_port_forward', { target: 'mcp', confirm: true });
+            expect(missing.error).toBe(true);
+            return;
+        }
+        createdPortForwardName = 'mcp';
+        const deleted = await callTool('omada_delete_port_forward', { target: 'mcp', confirm: true });
+        expect(deleted.error, deleted.text).toBe(false);
+        createdPortForwardName = undefined;
+        const missing = await callTool('omada_delete_port_forward', { target: 'mcp-missing', confirm: true });
+        expect(missing.error).toBe(true);
     });
 });

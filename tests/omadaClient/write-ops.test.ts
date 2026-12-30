@@ -219,6 +219,109 @@ describe('write operations', () => {
         });
     });
 
+    it('unblocks a blocked client by exact name from the known-client list', async () => {
+        const { omada, requests } = clientWith((url) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-02', name: 'BlockedPhone', block: true }],
+                });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({ totalRows: 0, data: [] });
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(omada.unblockClient({ client: 'BlockedPhone' })).resolves.toMatchObject({
+            dryRun: true,
+            planned: { path: '/openapi/v1/omada-1/sites/s1/clients/BB-BB-CC-DD-EE-02/unblock' },
+        });
+        expect(requests.some((item) => item.url.includes('/insight/clients'))).toBe(true);
+    });
+
+    it('does not unblock a different online client when the query is only a partial name', async () => {
+        const { omada, requests } = clientWith((url, init) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({ totalRows: 0, data: [] });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-01', name: 'Phone' }],
+                });
+            }
+            if (init.method === 'POST') {
+                return omadaOk({});
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(omada.unblockClient({ client: 'Pho', confirm: true })).rejects.toThrow(/was not found/);
+        expect(methods(requests, 'POST')).toHaveLength(0);
+    });
+
+    it('does not fall through from a missing blocked name to a different active client', async () => {
+        const { omada, requests } = clientWith((url, init) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-02', name: 'BlockedPhone', block: true }],
+                });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-01', name: 'BlockedPhone Laptop' }],
+                });
+            }
+            if (init.method === 'POST') {
+                return omadaOk({});
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(omada.unblockClient({ client: 'BlockedPhone', confirm: true })).resolves.toMatchObject({
+            unblocked: true,
+            clientMac: 'BB-BB-CC-DD-EE-02',
+        });
+        expect(methods(requests, 'POST')[0]?.url).toContain('/clients/BB-BB-CC-DD-EE-02/unblock');
+        expect(methods(requests, 'POST')[0]?.url).not.toContain('BB-BB-CC-DD-EE-01');
+    });
+
+    it('unblocks by exact host name and rejects an ambiguous exact name', async () => {
+        const host = clientWith((url) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({ totalRows: 0, data: [] });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({
+                    totalRows: 2,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-03', hostName: 'tablet-host', name: 'Other' }, { name: 'tablet-host' }],
+                });
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(host.omada.unblockClient({ client: 'tablet-host' })).resolves.toMatchObject({
+            dryRun: true,
+            planned: { path: '/openapi/v1/omada-1/sites/s1/clients/BB-BB-CC-DD-EE-03/unblock' },
+        });
+
+        const ambiguous = clientWith((url) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-04', name: 'Shared' }],
+                });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-05', name: 'Shared' }],
+                });
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(ambiguous.omada.unblockClient({ client: 'Shared' })).rejects.toThrow(/ambiguous/);
+    });
+
     it('updates an SSID from the required basic-config snapshot and redacts the password', async () => {
         const { omada, requests } = clientWith((url) => {
             if (url.includes('/wireless-network/wlans?') || url.endsWith('/wireless-network/wlans')) {
@@ -575,6 +678,12 @@ describe('write operations', () => {
 
         const missingField = clientWith(ssidHandler({ ...ssidDetail, band: undefined }));
         await expect(missingField.omada.updateSsid({ ssid: 'ssid-1' })).rejects.toThrow(/required band snapshot/);
+
+        const omittedMlo = clientWith(ssidHandler({ ...ssidDetail, mloEnable: undefined }));
+        await expect(omittedMlo.omada.updateSsid({ ssid: 'ssid-1', name: 'Lab' })).resolves.toMatchObject({
+            dryRun: true,
+            planned: { body: { name: 'Lab', mloEnable: false } },
+        });
 
         const noId = clientWith((url) => {
             if (url.includes('/wireless-network/wlans?') || url.endsWith('/wireless-network/wlans')) {

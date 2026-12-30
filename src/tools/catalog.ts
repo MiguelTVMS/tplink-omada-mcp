@@ -300,8 +300,8 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
         name: 'omada_unblock_client',
         toolset: 'clients',
         tier: 4,
-        description: 'Unblock one client by name or MAC. confirm false is a dry-run.',
-        capabilities: ['clients/unblock', 'clients/list'],
+        description: 'Unblock one client by exact name or MAC. confirm false is a dry-run.',
+        capabilities: ['clients/unblock', 'clients/list', 'clients/known'],
     },
     {
         name: 'omada_create_dhcp_reservation',

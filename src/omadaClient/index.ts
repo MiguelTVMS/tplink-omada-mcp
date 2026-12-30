@@ -293,6 +293,14 @@ export class OmadaClient {
         );
     }
 
+    public async listKnownClientRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
+        return await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/insight/clients`, site.omadacId),
+            { params: searchKey ? { searchKey } : {} },
+            1000
+        );
+    }
+
     public async listClients(site: ResolvedSite, searchKey?: string, detail: DetailLevel = 'summary'): Promise<Array<Record<string, unknown>>> {
         const clients = await this.listClientRecords(site, searchKey);
         if (detail === 'full') {
@@ -889,6 +897,7 @@ export class OmadaClient {
             listPendingDeviceRecords: (site, searchKey) => this.listPendingDeviceRecords(site, searchKey),
             resolveDevice: (site, query) => this.resolveDevice(site, query),
             listClientRecords: (site, searchKey) => this.listClientRecords(site, searchKey),
+            listKnownClientRecords: (site, searchKey) => this.listKnownClientRecords(site, searchKey),
             resolveClient: (site, query) => this.resolveClient(site, query),
             listSsids: async (site) => {
                 const wifi = await this.getWifi(site, 'full');

@@ -102,6 +102,7 @@ describe('capability map drift check', () => {
             ['network/lan-create', 'tier-3'],
             ['wan/port-forward-create', 'tier-3'],
             ['devices/pending', 'tier-4'],
+            ['clients/known', 'tier-4'],
             ['clients/unblock', 'tier-4'],
             ['network/dhcp-reservation-create', 'tier-4'],
             ['network/dhcp-reservation-delete', 'tier-4'],

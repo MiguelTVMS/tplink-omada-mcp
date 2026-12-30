@@ -95,6 +95,13 @@ export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermi
     },
     {
         method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/insight/clients',
+        omada63: ['Site Insight Manager View Only', 'Site Clients Manager View Only'],
+        omada64: ['Site Insight Page View Only', 'Site Clients Page View Only'],
+        omada65: ['Site Insight Page View Only', 'Site Clients Page View Only'],
+    },
+    {
+        method: 'GET',
         path: '/openapi/v1/{omadacId}/sites/{siteId}/wireless-network/wlans',
         omada63: ['Site Settings Manager View Only', 'Network Config Page View Only'],
         omada65: ['Site Network Config Page View Only', 'Network Config Page View Only'],

@@ -21,6 +21,7 @@ export interface WriteDeps {
     listPendingDeviceRecords: (site: ResolvedSite, searchKey?: string) => Promise<Array<Record<string, unknown>>>;
     resolveDevice: (site: ResolvedSite, query: string) => Promise<DeviceSummary>;
     listClientRecords: (site: ResolvedSite, searchKey?: string) => Promise<Array<Record<string, unknown>>>;
+    listKnownClientRecords: (site: ResolvedSite, searchKey?: string) => Promise<Array<Record<string, unknown>>>;
     resolveClient: (site: ResolvedSite, query: string) => Promise<ClientSummary>;
     listSsids: (site: ResolvedSite) => Promise<Array<Record<string, unknown>>>;
     listLanRecords: (site: ResolvedSite) => Promise<Array<Record<string, unknown>>>;
@@ -248,7 +249,7 @@ export async function updateSsid(deps: WriteDeps, input: UpdateSsidInput): Promi
     );
     const detailResponse = await deps.request.get<OmadaApiResponse<Record<string, unknown>>>(detailPath);
     const detail = deps.request.ensureSuccess(detailResponse);
-    const body = buildSsidSnapshot(detail, input);
+    const body = buildSsidSnapshot({ ...ssid, ...detail }, input);
     const path = deps.request.buildOrgPath(
         `/sites/${encodeURIComponent(resolved.siteId)}/wireless-network/ssids/${encodeURIComponent(ssidId)}/basic-config`,
         resolved.omadacId
@@ -396,7 +397,10 @@ export async function deletePortForward(deps: WriteDeps, input: DeleteByQueryInp
 
 async function writeClientAction(deps: WriteDeps, input: ClientWriteInput, action: 'block' | 'unblock'): Promise<WriteOpResult> {
     const resolved = await deps.resolveSite(input.site);
-    const mac = await resolveClientMac(deps, resolved, input.client, action === 'unblock');
+    const mac =
+        action === 'unblock'
+            ? await resolveUnblockClientMac(deps, resolved, input.client)
+            : await resolveBlockClientMac(deps, resolved, input.client);
     const path = deps.request.buildOrgPath(
         `/sites/${encodeURIComponent(resolved.siteId)}/clients/${encodeURIComponent(mac)}/${action}`,
         resolved.omadacId
@@ -408,20 +412,49 @@ async function writeClientAction(deps: WriteDeps, input: ClientWriteInput, actio
     });
 }
 
-async function resolveClientMac(deps: WriteDeps, site: ResolvedSite, query: string, allowMissingMac: boolean): Promise<string> {
+async function resolveBlockClientMac(deps: WriteDeps, site: ResolvedSite, query: string): Promise<string> {
     if (isMacAddress(query)) {
         const mac = formatMac(query);
-        if (!allowMissingMac) {
-            const clients = await deps.listClientRecords(site, mac);
-            const found = clients.some((item) => typeof item.mac === 'string' && formatMac(item.mac) === mac);
-            if (!found) {
-                throw new Error(`Client "${mac}" was not found on site ${site.name}.`);
-            }
+        const clients = await deps.listClientRecords(site, mac);
+        const found = clients.some((item) => typeof item.mac === 'string' && formatMac(item.mac) === mac);
+        if (!found) {
+            throw new Error(`Client "${mac}" was not found on site ${site.name}.`);
         }
         return mac;
     }
     const client = await deps.resolveClient(site, query);
     return formatMac(client.mac);
+}
+
+async function resolveUnblockClientMac(deps: WriteDeps, site: ResolvedSite, query: string): Promise<string> {
+    if (isMacAddress(query)) {
+        return formatMac(query);
+    }
+    const [active, known] = await Promise.all([deps.listClientRecords(site, query), deps.listKnownClientRecords(site, query)]);
+    const matches = exactClientMacs([...active, ...known], query);
+    if (matches.length === 1 && matches[0]) {
+        return matches[0];
+    }
+    if (matches.length > 1) {
+        throw new Error(`Client "${query}" is ambiguous: ${matches.join(', ')}. Pass the MAC address instead.`);
+    }
+    throw new Error(`Client "${query}" was not found on site ${site.name}.`);
+}
+
+function exactClientMacs(records: Array<Record<string, unknown>>, query: string): string[] {
+    const needle = query.trim().toLowerCase();
+    const macs = new Set<string>();
+    for (const item of records) {
+        const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
+        const hostName = typeof item.hostName === 'string' ? item.hostName.trim().toLowerCase() : '';
+        if (name !== needle && hostName !== needle) {
+            continue;
+        }
+        if (typeof item.mac === 'string' && item.mac.length > 0) {
+            macs.add(formatMac(item.mac));
+        }
+    }
+    return [...macs];
 }
 
 async function copySiteDefaults(deps: WriteDeps, input: CreateSiteInput): Promise<{ region: string; scenario: string; timeZone: string }> {
@@ -472,6 +505,11 @@ function buildSsidSnapshot(detail: Record<string, unknown>, input: UpdateSsidInp
     const body: Record<string, unknown> = {};
     for (const field of SSID_PATCH_FIELDS) {
         if (detail[field] === undefined) {
+            // Omada 6.4 SSID GET can omit mloEnable even though PATCH requires it.
+            if (field === 'mloEnable') {
+                body[field] = false;
+                continue;
+            }
             throw new Error(`SSID detail did not return the required ${field} snapshot.`);
         }
         body[field] = detail[field];

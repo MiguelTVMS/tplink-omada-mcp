@@ -56,7 +56,7 @@ See [docs/capability-map.md](docs/capability-map.md) for the paired access tree 
 | `omada_update_ssid`             | `wifi`         | Update SSID name, broadcast, guest, or WPA-Personal password                                      |
 | `omada_create_lan`              | `network`      | Create a LAN or VLAN on the check-then-confirm path                                               |
 | `omada_create_port_forward`     | `wan`          | Create a port forwarding rule from internet basic-info WAN IDs                                    |
-| `omada_unblock_client`          | `clients`      | Unblock one client                                                                                |
+| `omada_unblock_client`          | `clients`      | Unblock one client by exact name or MAC                                                           |
 | `omada_create_dhcp_reservation` | `network`      | Create a DHCP reservation                                                                         |
 | `omada_delete_dhcp_reservation` | `network`      | Delete a DHCP reservation by MAC                                                                  |
 | `omada_delete_lan`              | `network`      | Delete a LAN. Refuses the default LAN                                                             |
