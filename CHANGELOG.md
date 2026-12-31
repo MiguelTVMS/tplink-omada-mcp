@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Tier 3 write tools: `omada_create_site`, `omada_update_site`, `omada_reboot_device`, `omada_adopt_device`, `omada_block_client`, `omada_update_ssid`, `omada_create_lan`, and `omada_create_port_forward`.
+- Tier 4 tools: pending-device view on `omada_list_devices`, `omada_unblock_client`, `omada_create_dhcp_reservation`, `omada_delete_dhcp_reservation`, `omada_delete_lan`, and `omada_delete_port_forward`.
+- Request-layer `delete()` with the same auth, retry, permission, and coverage rules as the other methods.
+
+### Fixed
+
+- `omada_unblock_client` resolves blocked clients by exact name or MAC from the active and known-client lists, and does not fall through to a different online client. A blank name is rejected instead of matching unnamed clients.
+- Integration cleanup restores the seeded SSID by ID, or by either the original or throwaway name. If the ID restore fails, cleanup falls through to those name targets.
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

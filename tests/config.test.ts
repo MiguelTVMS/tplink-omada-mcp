@@ -231,7 +231,7 @@ describe('loadConfigFromEnv', () => {
     it('keeps writes disabled by default and raises maxTier only when writes are enabled', () => {
         expect(loadConfigFromEnv(baseEnv).enableWrites).toBe(false);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'true' }).enableWrites).toBe(true);
-        expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'true' }).toolsetMaxTier).toBe(3);
+        expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'true' }).toolsetMaxTier).toBe(4);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_TOOLSETS: 'home', OMADA_ENABLE_WRITES: 'true' }).toolsetMaxTier).toBe(1);
         expect(loadConfigFromEnv({ ...baseEnv, OMADA_ENABLE_WRITES: 'false' }).enableWrites).toBe(false);
     });

@@ -77,7 +77,7 @@
             "OMADA_ENABLE_WRITES": {
                 "type": "string",
                 "title": "Enable writes",
-                "description": "Register Tier 3 write tools for enabled domains. Leave false to keep the current Tier 1 and Tier 2 surface. No write tools ship until the first Tier 3 release.",
+                "description": "Register Tier 3 and Tier 4 write tools for enabled domains. Leave false to keep the current Tier 1 and Tier 2 surface. The pending-device view on omada_list_devices does not require this flag.",
                 "enum": ["true", "false"],
                 "default": "false"
             }
