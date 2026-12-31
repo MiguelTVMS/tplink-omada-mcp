@@ -12,8 +12,8 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
-- `omada_unblock_client` resolves blocked clients by exact name or MAC from the active and known-client lists, and does not fall through to a different online client.
-- Integration cleanup restores the seeded SSID by ID, or by either the original or throwaway name.
+- `omada_unblock_client` resolves blocked clients by exact name or MAC from the active and known-client lists, and does not fall through to a different online client. A blank name is rejected instead of matching unnamed clients.
+- Integration cleanup restores the seeded SSID by ID, or by either the original or throwaway name. If the ID restore fails, cleanup falls through to those name targets.
 
 ## [1.2.0] - 2026-12-30
 

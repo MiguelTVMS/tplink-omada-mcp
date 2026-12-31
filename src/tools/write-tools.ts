@@ -191,7 +191,7 @@ export function registerWriteTools(server: McpServer, client: OmadaClient, shoul
                 description: getToolCatalogEntry('omada_unblock_client').description,
                 inputSchema: z.object({
                     site: siteField,
-                    client: z.string().min(1).describe('Client name or MAC address.'),
+                    client: z.string().trim().min(1).describe('Client name or MAC address.'),
                     confirm: confirmField,
                 }),
                 outputSchema: writeOutput,

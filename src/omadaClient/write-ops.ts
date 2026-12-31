@@ -430,6 +430,9 @@ async function resolveUnblockClientMac(deps: WriteDeps, site: ResolvedSite, quer
     if (isMacAddress(query)) {
         return formatMac(query);
     }
+    if (query.trim().length === 0) {
+        throw new Error(`Client "${query}" was not found on site ${site.name}.`);
+    }
     const [active, known] = await Promise.all([deps.listClientRecords(site, query), deps.listKnownClientRecords(site, query)]);
     const matches = exactClientMacs([...active, ...known], query);
     if (matches.length === 1 && matches[0]) {
@@ -447,7 +450,9 @@ function exactClientMacs(records: Array<Record<string, unknown>>, query: string)
     for (const item of records) {
         const name = typeof item.name === 'string' ? item.name.trim().toLowerCase() : '';
         const hostName = typeof item.hostName === 'string' ? item.hostName.trim().toLowerCase() : '';
-        if (name !== needle && hostName !== needle) {
+        const nameMatches = name.length > 0 && name === needle;
+        const hostNameMatches = hostName.length > 0 && hostName === needle;
+        if (!nameMatches && !hostNameMatches) {
             continue;
         }
         if (typeof item.mac === 'string' && item.mac.length > 0) {

@@ -73,12 +73,9 @@ describe('Docker Omada write tools', () => {
     });
 
     async function restoreSeededSsid(): Promise<void> {
-        if (seededSsidId) {
-            await callTool('omada_update_ssid', { ssid: seededSsidId, name: SSID_NAME, confirm: true }).catch(() => undefined);
-            return;
-        }
-        for (const name of [SSID_NAME, THROWAY_SSID]) {
-            const restored = await callTool('omada_update_ssid', { ssid: name, name: SSID_NAME, confirm: true }).catch(() => undefined);
+        const targets = [seededSsidId, SSID_NAME, THROWAY_SSID].filter((value): value is string => typeof value === 'string' && value.length > 0);
+        for (const target of targets) {
+            const restored = await callTool('omada_update_ssid', { ssid: target, name: SSID_NAME, confirm: true }).catch(() => undefined);
             if (restored && !restored.error) {
                 return;
             }

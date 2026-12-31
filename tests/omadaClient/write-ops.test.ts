@@ -322,6 +322,29 @@ describe('write operations', () => {
         await expect(ambiguous.omada.unblockClient({ client: 'Shared' })).rejects.toThrow(/ambiguous/);
     });
 
+    it('rejects a blank unblock name instead of matching an unnamed client', async () => {
+        const { omada, requests } = clientWith((url, init) => {
+            if (url.includes('/insight/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-06', block: true }],
+                });
+            }
+            if (url.includes('/clients')) {
+                return omadaOk({
+                    totalRows: 1,
+                    data: [{ mac: 'BB-BB-CC-DD-EE-07' }],
+                });
+            }
+            if (init.method === 'POST') {
+                return omadaOk({});
+            }
+            return siteList(url) ?? omadaOk({});
+        });
+        await expect(omada.unblockClient({ client: '   ', confirm: true })).rejects.toThrow(/was not found/);
+        expect(methods(requests, 'POST')).toHaveLength(0);
+    });
+
     it('updates an SSID from the required basic-config snapshot and redacts the password', async () => {
         const { omada, requests } = clientWith((url) => {
             if (url.includes('/wireless-network/wlans?') || url.endsWith('/wireless-network/wlans')) {
