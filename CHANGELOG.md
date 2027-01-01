@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- The release workflow retries MCP Registry publishing for up to 20 minutes while a new npm version becomes available, with a 30-minute job timeout.
+- `server.json`, the Docker Hub short description, and the Docker image description now mention opt-in write tools. `server.json` lists `OMADA_ENABLE_WRITES` as an optional variable that defaults to `false`.
+
 ### Added
 
 - Tier 3 write tools: `omada_create_site`, `omada_update_site`, `omada_reboot_device`, `omada_adopt_device`, `omada_block_client`, `omada_update_ssid`, `omada_create_lan`, and `omada_create_port_forward`.

@@ -34,6 +34,8 @@ jobs:
         name: Publish Official MCP Registry manifest
         runs-on: ubuntu-latest
         needs: npm
+        # Covers the 20-minute publish retry window below, plus setup and requests.
+        timeout-minutes: 30
         permissions:
             contents: read
             id-token: write
@@ -45,5 +47,6 @@ jobs:
                   sudo mv mcp-publisher /usr/local/bin/
             - name: Authenticate to MCP Registry
               run: mcp-publisher login github-oidc
+            # A new npm version can take several minutes to appear. The default window is 4m.
             - name: Publish to MCP Registry
-              run: mcp-publisher publish
+              run: mcp-publisher publish --retry-timeout 20m
