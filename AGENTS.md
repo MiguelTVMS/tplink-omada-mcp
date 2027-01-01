@@ -2,7 +2,7 @@
 
 ## Repository Purpose
 
-This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads, health and report-screen reads, and the approved WAN speed-test start action. Tier 3 and Tier 4 write tools stay omitted from `tools/list` until `OMADA_ENABLE_WRITES=true`. `omada_list_devices` can list pending devices without that flag. The write foundation shipped in 1.2.0. The package version stays 1.2.0 until a later release.
+This project implements an unofficial Model Context Protocol (MCP) server for TP-Link Omada Controller. It exposes a compact, intent-driven home, homelab, and enterprise tool set over stdio and authenticated Streamable HTTP. Tier 1 tools are read-only. Tier 2 adds enterprise reads, health and report-screen reads, and the approved WAN speed-test start action. Tier 3 and Tier 4 write tools stay omitted from `tools/list` until `OMADA_ENABLE_WRITES=true`. `omada_list_devices` can list pending devices without that flag. The write foundation shipped in 1.2.0. Tier 3 and Tier 4 write tools ship in 1.3.0.
 
 This project is not affiliated with TP-Link.
 
