@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
 ### Added
 
 - Tier 3 write tools: `omada_create_site`, `omada_update_site`, `omada_reboot_device`, `omada_adopt_device`, `omada_block_client`, `omada_update_ssid`, `omada_create_lan`, and `omada_create_port_forward`.

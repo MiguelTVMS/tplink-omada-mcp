@@ -99,7 +99,7 @@ export function createServer(): McpServer {
     return new McpServer(
         {
             name: 'tplink-omada-mcp',
-            version: '1.2.0',
+            version: '1.3.0',
         },
         {
             instructions: SERVER_INSTRUCTIONS,
