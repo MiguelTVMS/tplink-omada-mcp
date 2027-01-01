@@ -2,7 +2,7 @@ export const REDACTED_SECRET = '[redacted]';
 
 const SECRET_KEYS = new Set(['password', 'passwd', 'secret', 'securitykey', 'psk', 'passphrase', 'clientsecret', 'apikey']);
 
-export type WriteMethod = 'POST' | 'PUT' | 'PATCH';
+export type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface PlannedWrite {
     method: WriteMethod;

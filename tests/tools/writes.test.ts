@@ -14,7 +14,7 @@ describe('write confirm and redaction helpers', () => {
 
         const send = vi.fn(async () => ({ updated: true }));
         const planned = {
-            method: 'PUT' as const,
+            method: 'DELETE' as const,
             path: '/openapi/v1/omada-1/sites/s1',
             body: { name: 'Home', deviceAccountSetting: { username: 'admin', password: 'Secret#1' } },
         };
@@ -23,7 +23,7 @@ describe('write confirm and redaction helpers', () => {
             dryRun: true,
             confirm: false,
             planned: {
-                method: 'PUT',
+                method: 'DELETE',
                 path: '/openapi/v1/omada-1/sites/s1',
                 body: { name: 'Home', deviceAccountSetting: { username: 'admin', password: REDACTED_SECRET } },
             },

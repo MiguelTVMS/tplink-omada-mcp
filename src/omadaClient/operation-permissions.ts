@@ -1,5 +1,5 @@
 export interface DocumentedOperationPermission {
-    method: 'GET' | 'POST' | 'PUT' | 'PATCH';
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     path: string;
     omada63: readonly string[];
     omada64?: readonly string[];
@@ -92,6 +92,13 @@ export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermi
         path: '/openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/client-connection',
         omada63: ['Site Clients Manager View Only'],
         omada65: ['Site Clients Page View Only'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/insight/clients',
+        omada63: ['Site Insight Manager View Only', 'Site Clients Manager View Only'],
+        omada64: ['Site Insight Page View Only', 'Site Clients Page View Only'],
+        omada65: ['Site Insight Page View Only', 'Site Clients Page View Only'],
     },
     {
         method: 'GET',
@@ -747,6 +754,48 @@ export const DOCUMENTED_OPERATION_PERMISSIONS: readonly DocumentedOperationPermi
     {
         method: 'POST',
         path: '/openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify', 'Site Device Manager Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+    },
+    {
+        method: 'GET',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/grid/devices/pending',
+        omada63: ['Site Device Manager View Only'],
+        omada64: ['Site Devices Page View Only'],
+        omada65: ['Site Devices Page View Only'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/clients/{clientMac}/unblock',
+        omada63: ['Site Clients Manager Modify', 'Site Insight Manager Modify'],
+        omada64: ['Site Clients Page Modify', 'Site Insight Page Modify'],
+        omada65: ['Site Clients Page Modify', 'Site Insight Page Modify'],
+    },
+    {
+        method: 'POST',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify', 'Site Device Manager Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+    },
+    {
+        method: 'DELETE',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/setting/service/dhcp/{mac}',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify', 'Site Device Manager Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
+    },
+    {
+        method: 'DELETE',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/lan-networks/{networkId}',
+        omada63: ['Site Settings Manager Modify', 'Network Config Page Modify'],
+        omada64: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+        omada65: ['Site Network Config Page Modify', 'Network Config Page Modify'],
+    },
+    {
+        method: 'DELETE',
+        path: '/openapi/v1/{omadacId}/sites/{siteId}/nat/port-forwardings/{portForwardingId}',
         omada63: ['Site Settings Manager Modify', 'Network Config Page Modify', 'Site Device Manager Modify'],
         omada64: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],
         omada65: ['Site Network Config Page Modify', 'Network Config Page Modify', 'Site Devices Page Modify'],

@@ -20,6 +20,34 @@ import {
     startWanSpeedTest,
     type Tier2Deps,
 } from './tier2.js';
+import {
+    type AdoptDeviceInput,
+    adoptDevice,
+    blockClient,
+    type ClientWriteInput,
+    type CreateDhcpReservationInput,
+    type CreateLanInput,
+    type CreatePortForwardInput,
+    type CreateSiteInput,
+    createDhcpReservation,
+    createLan,
+    createPortForward,
+    createSite,
+    type DeleteByQueryInput,
+    deleteDhcpReservation,
+    deleteLan,
+    deletePortForward,
+    matchPendingDevice,
+    type RebootDeviceInput,
+    rebootDevice,
+    type UpdateSiteInput,
+    type UpdateSsidInput,
+    unblockClient,
+    updateSite,
+    updateSsid,
+    type WriteDeps,
+    type WriteOpResult,
+} from './write-ops.js';
 
 const MSP_FORBIDDEN_CODES = new Set([-1005, -1007]);
 
@@ -181,6 +209,26 @@ export class OmadaClient {
         return devices.map((device) => this.toDeviceListSummary(device));
     }
 
+    public async listPendingDeviceRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
+        return await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/grid/devices/pending`, site.omadacId),
+            { params: searchKey ? { searchKey } : {} },
+            1000
+        );
+    }
+
+    public async listPendingDevices(
+        site: ResolvedSite,
+        searchKey?: string,
+        detail: DetailLevel = 'summary'
+    ): Promise<Array<Record<string, unknown>>> {
+        const devices = matchPendingDevice(searchKey ?? '', await this.listPendingDeviceRecords(site, searchKey));
+        if (detail === 'full') {
+            return devices;
+        }
+        return devices.map((device) => this.toDeviceListSummary(device));
+    }
+
     public async resolveDevice(site: ResolvedSite, query: string): Promise<DeviceSummary> {
         const devices = (await this.listDeviceRecords(site, query)).map((device) => this.toDeviceSummary(device));
         const { match, matches } = pickBestMatch(query, devices);
@@ -240,6 +288,14 @@ export class OmadaClient {
     public async listClientRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
         return await this.request.fetchPaginated<Record<string, unknown>>(
             this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/clients`, site.omadacId),
+            { params: searchKey ? { searchKey } : {} },
+            1000
+        );
+    }
+
+    public async listKnownClientRecords(site: ResolvedSite, searchKey?: string): Promise<Array<Record<string, unknown>>> {
+        return await this.request.fetchPaginated<Record<string, unknown>>(
+            this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/insight/clients`, site.omadacId),
             { params: searchKey ? { searchKey } : {} },
             1000
         );
@@ -457,6 +513,58 @@ export class OmadaClient {
 
     public async getReports(site: ResolvedSite, query: ReportQuery = {}): Promise<Record<string, unknown>> {
         return await getReports(this.tier2(), site, query);
+    }
+
+    public async createSite(input: CreateSiteInput): Promise<WriteOpResult> {
+        return await createSite(this.writeDeps(), input);
+    }
+
+    public async updateSite(input: UpdateSiteInput): Promise<WriteOpResult> {
+        return await updateSite(this.writeDeps(), input);
+    }
+
+    public async rebootDevice(input: RebootDeviceInput): Promise<WriteOpResult> {
+        return await rebootDevice(this.writeDeps(), input);
+    }
+
+    public async adoptDevice(input: AdoptDeviceInput): Promise<WriteOpResult> {
+        return await adoptDevice(this.writeDeps(), input);
+    }
+
+    public async blockClient(input: ClientWriteInput): Promise<WriteOpResult> {
+        return await blockClient(this.writeDeps(), input);
+    }
+
+    public async unblockClient(input: ClientWriteInput): Promise<WriteOpResult> {
+        return await unblockClient(this.writeDeps(), input);
+    }
+
+    public async updateSsid(input: UpdateSsidInput): Promise<WriteOpResult> {
+        return await updateSsid(this.writeDeps(), input);
+    }
+
+    public async createLan(input: CreateLanInput): Promise<WriteOpResult> {
+        return await createLan(this.writeDeps(), input);
+    }
+
+    public async createPortForward(input: CreatePortForwardInput): Promise<WriteOpResult> {
+        return await createPortForward(this.writeDeps(), input);
+    }
+
+    public async createDhcpReservation(input: CreateDhcpReservationInput): Promise<WriteOpResult> {
+        return await createDhcpReservation(this.writeDeps(), input);
+    }
+
+    public async deleteDhcpReservation(input: DeleteByQueryInput): Promise<WriteOpResult> {
+        return await deleteDhcpReservation(this.writeDeps(), input);
+    }
+
+    public async deleteLan(input: DeleteByQueryInput): Promise<WriteOpResult> {
+        return await deleteLan(this.writeDeps(), input);
+    }
+
+    public async deletePortForward(input: DeleteByQueryInput): Promise<WriteOpResult> {
+        return await deletePortForward(this.writeDeps(), input);
     }
 
     public async getWan(site: ResolvedSite, detail: DetailLevel): Promise<Record<string, unknown>> {
@@ -776,6 +884,46 @@ export class OmadaClient {
             resolveDevice: (site, query) => this.resolveDevice(site, query),
             resolveClient: (site, query) => this.resolveClient(site, query),
             isMspMode: () => this.isMspMode(),
+        };
+    }
+
+    private writeDeps(): WriteDeps {
+        return {
+            request: this.request,
+            listSites: () => this.listSites(),
+            getSite: (site, detail) => this.getSite(site, detail),
+            resolveSite: (site) => this.resolveSite(site),
+            listDeviceRecords: (site, searchKey) => this.listDeviceRecords(site, searchKey),
+            listPendingDeviceRecords: (site, searchKey) => this.listPendingDeviceRecords(site, searchKey),
+            resolveDevice: (site, query) => this.resolveDevice(site, query),
+            listClientRecords: (site, searchKey) => this.listClientRecords(site, searchKey),
+            listKnownClientRecords: (site, searchKey) => this.listKnownClientRecords(site, searchKey),
+            resolveClient: (site, query) => this.resolveClient(site, query),
+            listSsids: async (site) => {
+                const wifi = await this.getWifi(site, 'full');
+                return Array.isArray(wifi.ssids) ? (wifi.ssids as Array<Record<string, unknown>>) : [];
+            },
+            listLanRecords: (site) =>
+                this.request.fetchPaginated<Record<string, unknown>>(
+                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/lan-networks`, site.omadacId),
+                    { apiVersion: 'v3' },
+                    100
+                ),
+            listDhcpRecords: (site) =>
+                this.request.fetchPaginated<Record<string, unknown>>(
+                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/setting/service/dhcp`, site.omadacId),
+                    {},
+                    1000
+                ),
+            listPortForwardRecords: (site) =>
+                this.request.fetchPaginated<Record<string, unknown>>(
+                    this.request.buildOrgPath(`/sites/${encodeURIComponent(site.siteId)}/nat/port-forwardings`, site.omadacId),
+                    {},
+                    1000
+                ),
+            invalidateSites: () => {
+                this.cachedSites = undefined;
+            },
         };
     }
 

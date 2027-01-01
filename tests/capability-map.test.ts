@@ -57,9 +57,9 @@ function parseToolTree(markdown: string): { tools: string[]; capabilities: strin
     return { tools, capabilities };
 }
 
-function registeredToolNames(): string[] {
+function registeredToolNames(enableWrites = true): string[] {
     const server = createServer();
-    registerAllTools(server, {} as OmadaClient);
+    registerAllTools(server, {} as OmadaClient, undefined, enableWrites ? 4 : 2, enableWrites);
     const registered = (server as unknown as { _registeredTools: Record<string, unknown> })._registeredTools;
     return Object.keys(registered).sort();
 }
@@ -91,32 +91,33 @@ describe('capability map drift check', () => {
         }
     });
 
-    it('keeps planned Tier 3 write leaves planned until a tool is registered', () => {
-        const plannedWrites = [
-            'sites/create',
-            'sites/update',
-            'devices/reboot',
-            'devices/adopt',
-            'clients/block',
-            'wifi/ssid-update',
-            'network/lan-create',
-            'wan/port-forward-create',
-        ];
-        for (const path of plannedWrites) {
+    it('marks shipped write and pending leaves implemented', () => {
+        const shipped = [
+            ['sites/create', 'tier-3'],
+            ['sites/update', 'tier-3'],
+            ['devices/reboot', 'tier-3'],
+            ['devices/adopt', 'tier-3'],
+            ['clients/block', 'tier-3'],
+            ['wifi/ssid-update', 'tier-3'],
+            ['network/lan-create', 'tier-3'],
+            ['wan/port-forward-create', 'tier-3'],
+            ['devices/pending', 'tier-4'],
+            ['clients/known', 'tier-4'],
+            ['clients/unblock', 'tier-4'],
+            ['network/dhcp-reservation-create', 'tier-4'],
+            ['network/dhcp-reservation-delete', 'tier-4'],
+            ['network/lan-delete', 'tier-4'],
+            ['wan/port-forward-delete', 'tier-4'],
+        ] as const;
+        for (const [path, tier] of shipped) {
             const leaf = accessLeaves.find((item) => item.path === path);
             expect(leaf, `${path} is missing from the access tree`).toBeDefined();
-            expect(leaf?.implemented, `${path} must stay planned in this foundation`).toBe(false);
-            expect(capabilityMap).toMatch(new RegExp(`${path.replace('/', '\\/')}\\s+\\[write\\]\\s+\\[tier-3\\].*⏳`));
+            expect(leaf?.implemented, `${path} must be implemented`).toBe(true);
+            expect(capabilityMap).toMatch(new RegExp(`${path.replace('/', '\\/')}\\s+\\[(?:write|read)\\]\\s+\\[${tier}\\].*✅`));
         }
         expect(
-            liveTools.some(
-                (name) =>
-                    name.includes('create_') ||
-                    name.includes('update_') ||
-                    name.includes('reboot') ||
-                    name.includes('adopt') ||
-                    name.includes('block')
-            )
+            registeredToolNames(false).some((name) => name.startsWith('omada_create_') || name.includes('reboot') || name.includes('delete_'))
         ).toBe(false);
+        expect(registeredToolNames(false)).toContain('omada_list_devices');
     });
 });

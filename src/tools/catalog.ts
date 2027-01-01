@@ -1,9 +1,9 @@
 import type { ToolsetDomain, ToolsetMaxTier } from './toolsets.js';
 
-export type ToolTier = 1 | 2 | 3;
+export type ToolTier = 1 | 2 | 3 | 4;
 
 export const SERVER_INSTRUCTIONS =
-    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test, health, incidents, reports. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, site and device health, incidents, report tabs, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports. Presets: all (default), enterprise, and home (Tier 1 only). Tier 3 write tools stay omitted from tools/list until OMADA_ENABLE_WRITES=true. confirm defaults to false and means dry-run; confirm true sends the write. Passwords are tool arguments and must stay redacted.';
+    'TP-Link Omada Controller tools for home, homelab, and enterprise networks. Search keywords: SSID, WLAN, VLAN, DHCP, DNS, WAN, port forwarding, EAP, gateway, client, alerts, events, troubleshoot, firewall, ACL, VPN, IPSec, OpenVPN, switch ports, PoE, RF, firmware, audit, MSP, speed test, health, incidents, reports, pending devices, adopt, reboot, block, unblock, reservation. Start with omada_overview or omada_list_sites. Use omada_wifi for SSID and WLAN, omada_network for VLAN, DHCP, and DNS, omada_wan for WAN, gateway, and port forwarding, omada_events for alerts and events, and omada_troubleshoot for device or client diagnosis. Use omada_list_devices with view pending to list devices waiting to be adopted. Tier 2 tools cover fleet, switch ports, security policy, VPN, RF, firmware, audit, MSP customers, site and device health, incidents, report tabs, and starting a WAN speed test. Optional OMADA_TOOLSETS filters domains: sites, devices, clients, wifi, network, wan, events, troubleshoot, security, vpn, msp, health, reports. Presets: all (default), enterprise, and home (Tier 1 only unless writes are enabled). Tier 3 and Tier 4 write tools stay omitted from tools/list until OMADA_ENABLE_WRITES=true. home plus writes enabled may register home-domain writes. confirm defaults to false and means dry-run; confirm true sends the write. Passwords are tool arguments and must stay redacted.';
 
 export interface ToolCatalogEntry {
     name: string;
@@ -24,7 +24,7 @@ export function isToolRegistered(entry: ToolCatalogEntry, filter: ToolRegistrati
     if (!enabled.has(entry.toolset)) {
         return false;
     }
-    if (entry.tier === 3) {
+    if (entry.tier === 3 || entry.tier === 4) {
         return filter.enableWrites;
     }
     if (entry.tier === 2) {
@@ -70,8 +70,9 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
         name: 'omada_list_devices',
         toolset: 'devices',
         tier: 1,
-        description: 'Devices: list adopted EAP access points, switches, and gateways with status, model, firmware, uptime, and resource usage.',
-        capabilities: ['devices/list'],
+        description:
+            'Devices: list adopted EAP access points, switches, and gateways with status, model, firmware, uptime, and resource usage. Pass view pending to list devices waiting to be adopted.',
+        capabilities: ['devices/list', 'devices/pending'],
     },
     {
         name: 'omada_get_device',
@@ -232,6 +233,104 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
         tier: 2,
         description: 'Report screen tabs and the cards in those tabs. Does not generate, export, email, or edit reports.',
         capabilities: ['reports/tabs', 'reports/cards'],
+    },
+    {
+        name: 'omada_create_site',
+        toolset: 'sites',
+        tier: 3,
+        description:
+            'Create a site. Requires name, deviceUsername, and devicePassword. Copies region, scenario, and timeZone from an existing site when omitted. confirm false is a dry-run.',
+        capabilities: ['sites/create', 'sites/list', 'sites/get'],
+    },
+    {
+        name: 'omada_update_site',
+        toolset: 'sites',
+        tier: 3,
+        description:
+            'Update a site name, region, scenario, or timeZone. Reads the current site and sends the required snapshot. confirm false is a dry-run.',
+        capabilities: ['sites/update', 'sites/get'],
+    },
+    {
+        name: 'omada_reboot_device',
+        toolset: 'devices',
+        tier: 3,
+        description: 'Reboot one adopted EAP, switch, or gateway by name or MAC. confirm false is a dry-run.',
+        capabilities: ['devices/reboot', 'devices/list'],
+    },
+    {
+        name: 'omada_adopt_device',
+        toolset: 'devices',
+        tier: 3,
+        description:
+            'Adopt one pending device by MAC. Lists pending devices first. Optional username and password. wait defaults to true and polls adopt result. confirm false is a dry-run.',
+        capabilities: ['devices/adopt', 'devices/pending'],
+    },
+    {
+        name: 'omada_block_client',
+        toolset: 'clients',
+        tier: 3,
+        description: 'Block one client by name or MAC. confirm false is a dry-run.',
+        capabilities: ['clients/block', 'clients/list'],
+    },
+    {
+        name: 'omada_update_ssid',
+        toolset: 'wifi',
+        tier: 3,
+        description:
+            'Update SSID name, broadcast, guest, or WPA-Personal password. Reads current basic config and patches the required snapshot. confirm false is a dry-run.',
+        capabilities: ['wifi/ssid-update', 'wifi/ssids'],
+    },
+    {
+        name: 'omada_create_lan',
+        toolset: 'network',
+        tier: 3,
+        description:
+            'Create a LAN or VLAN on the verified check-then-confirm path. deviceType defaults to 3 on an empty site or 1 when a gateway exists. confirm false is a dry-run.',
+        capabilities: ['network/lan-create', 'network/lans', 'devices/list'],
+    },
+    {
+        name: 'omada_create_port_forward',
+        toolset: 'wan',
+        tier: 3,
+        description:
+            'Create a port forwarding rule. Resolves WAN port IDs from internet basic-info. dMZ defaults to false. confirm false is a dry-run.',
+        capabilities: ['wan/port-forward-create', 'wan/port-forwards'],
+    },
+    {
+        name: 'omada_unblock_client',
+        toolset: 'clients',
+        tier: 4,
+        description: 'Unblock one client by exact name or MAC. confirm false is a dry-run.',
+        capabilities: ['clients/unblock', 'clients/list', 'clients/known'],
+    },
+    {
+        name: 'omada_create_dhcp_reservation',
+        toolset: 'network',
+        tier: 4,
+        description:
+            'Create a DHCP reservation. Requires mac and a LAN name or ID. Optional ip and description. status defaults to true. confirm false is a dry-run.',
+        capabilities: ['network/dhcp-reservation-create', 'network/lans', 'network/dhcp'],
+    },
+    {
+        name: 'omada_delete_dhcp_reservation',
+        toolset: 'network',
+        tier: 4,
+        description: 'Delete a DHCP reservation by MAC. confirm false is a dry-run.',
+        capabilities: ['network/dhcp-reservation-delete', 'network/dhcp'],
+    },
+    {
+        name: 'omada_delete_lan',
+        toolset: 'network',
+        tier: 4,
+        description: 'Delete a LAN by name or ID. Refuses the default LAN before sending DELETE. confirm false is a dry-run.',
+        capabilities: ['network/lan-delete', 'network/lans'],
+    },
+    {
+        name: 'omada_delete_port_forward',
+        toolset: 'wan',
+        tier: 4,
+        description: 'Delete a port forwarding rule by name or ID. confirm false is a dry-run.',
+        capabilities: ['wan/port-forward-delete', 'wan/port-forwards'],
     },
 ];
 

@@ -12,7 +12,7 @@ export const TOOLSET_PRESETS = {
 
 export type ToolsetPreset = keyof typeof TOOLSET_PRESETS;
 
-export type ToolsetMaxTier = 1 | 2 | 3;
+export type ToolsetMaxTier = 1 | 2 | 3 | 4;
 
 export interface ToolsetSelection {
     domains: ToolsetDomain[];
@@ -72,7 +72,7 @@ export function parseToolsetSelection(raw: string | undefined): ToolsetSelection
 
 export function resolveToolsetMaxTier(maxTier: ToolsetMaxTier, enableWrites: boolean): ToolsetMaxTier {
     if (enableWrites && maxTier === 2) {
-        return 3;
+        return 4;
     }
     return maxTier;
 }

@@ -13,7 +13,7 @@ const MAX_RATE_LIMIT_RETRIES = 4;
 const DEFAULT_PAGE_SIZE = 100;
 const API_KEY_EXPIRED_CODE = -44112;
 
-export type OmadaHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
+export type OmadaHttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export interface RequestOptions {
     params?: Record<string, string | number | boolean | undefined>;
@@ -43,6 +43,10 @@ export class RequestHandler {
 
     public async patch<T>(path: string, options: RequestOptions = {}): Promise<T> {
         return await this.request<T>('PATCH', path, options, true, 0);
+    }
+
+    public async delete<T>(path: string, options: RequestOptions = {}): Promise<T> {
+        return await this.request<T>('DELETE', path, options, true, 0);
     }
 
     public async fetchPaginated<T>(path: string, options: RequestOptions = {}, pageSize = DEFAULT_PAGE_SIZE): Promise<T[]> {
