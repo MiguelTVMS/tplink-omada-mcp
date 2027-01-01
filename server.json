@@ -1,7 +1,7 @@
 {
     "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
     "name": "io.github.MiguelTVMS/tplink-omada-mcp",
-    "description": "Unofficial read-only MCP server for TP-Link Omada Controller home and homelab visibility.",
+    "description": "Unofficial MCP server for TP-Link Omada Controller: network visibility and opt-in write tools.",
     "repository": {
         "url": "https://github.com/MiguelTVMS/tplink-omada-mcp",
         "source": "github"
@@ -22,7 +22,8 @@
                 { "name": "OMADA_CLIENT_ID", "description": "OAuth2 client ID", "isRequired": false },
                 { "name": "OMADA_CLIENT_SECRET", "description": "OAuth2 client secret", "isRequired": false, "isSecret": true },
                 { "name": "OMADA_TOOLSETS", "description": "Optional toolset filter or preset", "isRequired": false },
-                { "name": "OMADA_CA_CERT_PATH", "description": "Optional custom CA certificate path", "isRequired": false }
+                { "name": "OMADA_CA_CERT_PATH", "description": "Optional custom CA certificate path", "isRequired": false },
+                { "name": "OMADA_ENABLE_WRITES", "description": "Set to true to enable write tools (off by default)", "isRequired": false, "format": "boolean", "default": "false" }
             ]
         }
     ]

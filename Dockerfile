@@ -15,7 +15,7 @@ RUN npm run build
 FROM node:24-alpine AS runtime
 
 LABEL org.opencontainers.image.title="TP-Link Omada MCP Server"
-LABEL org.opencontainers.image.description="Read-only Model Context Protocol server for TP-Link Omada Controller"
+LABEL org.opencontainers.image.description="Model Context Protocol server for TP-Link Omada Controller with opt-in write tools"
 LABEL org.opencontainers.image.authors="João Miguel Tabosa Vaz Marques Silva <joao@miguel.ms>"
 LABEL org.opencontainers.image.url="https://github.com/MiguelTVMS/tplink-omada-mcp"
 LABEL org.opencontainers.image.source="https://github.com/MiguelTVMS/tplink-omada-mcp"
